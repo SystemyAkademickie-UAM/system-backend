@@ -8,8 +8,6 @@ import { UserRolesService } from '../user-roles/user-roles-service';
 export type AccountDeletionActor = {
   userId: number;
   isSuperAdmin: boolean;
-  /** Selected session role. Missing only on older test doubles. */
-  activeRole?: string | null;
 };
 
 /** Shared super-role gate for `/api/admin/*` routes. */
@@ -27,9 +25,8 @@ export class AdminAccessService {
   }
 
   /**
-   * Super administrators may manage accounts in any organization.
-   * An organization administrator may manage accounts only when the session
-   * organization is that same organization.
+   * Super administrators may delete accounts in any organization.
+   * Organization administrators may delete only within their organization.
    */
   async resolveAccountDeletionActor(
     req: Request,
@@ -41,9 +38,9 @@ export class AdminAccessService {
     }
     const isSuperAdmin = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
     if (isSuperAdmin) {
-      return { userId: subject.userId, isSuperAdmin: true, activeRole: subject.activeRole };
+      return { userId: subject.userId, isSuperAdmin: true };
     }
-    if (organizationId === undefined || subject.organizationId !== organizationId) {
+    if (organizationId === undefined) {
       throw new ForbiddenException('Not authorized');
     }
     const isOrgAdministrator = await this.userRolesService.userHasRoleInOrganization(
@@ -54,6 +51,6 @@ export class AdminAccessService {
     if (!isOrgAdministrator) {
       throw new ForbiddenException('Not authorized');
     }
-    return { userId: subject.userId, isSuperAdmin: false, activeRole: subject.activeRole };
+    return { userId: subject.userId, isSuperAdmin: false };
   }
 }

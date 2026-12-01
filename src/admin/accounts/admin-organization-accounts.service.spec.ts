@@ -71,8 +71,8 @@ describe('AdminOrganizationAccountsService', () => {
     ]);
 
     await expect(service.listManageableOrganizations(req)).resolves.toEqual([
-      { id: 1, name: 'Org A', loginMethod: undefined },
-      { id: 2, name: 'Org B', loginMethod: undefined },
+      { id: 1, name: 'Org A' },
+      { id: 2, name: 'Org B' },
     ]);
   });
 
@@ -85,7 +85,7 @@ describe('AdminOrganizationAccountsService', () => {
     ]);
 
     await expect(service.listManageableOrganizations(req)).resolves.toEqual([
-      { id: 5, name: 'Managed Org', loginMethod: undefined },
+      { id: 5, name: 'Managed Org' },
     ]);
   });
 
@@ -103,8 +103,6 @@ describe('AdminOrganizationAccountsService', () => {
       {
         id: 3,
         email: 'student@test.local',
-        name: 'Test',
-        surname: 'Student',
         nickname: 'Student',
       },
     ]);
@@ -114,8 +112,6 @@ describe('AdminOrganizationAccountsService', () => {
         accountId: 20,
         userId: 3,
         email: 'student@test.local',
-        name: 'Test',
-        surname: 'Student',
         nickname: 'Student',
         role: STUDENT_ROLE_NAME,
       },

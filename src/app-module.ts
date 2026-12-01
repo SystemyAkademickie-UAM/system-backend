@@ -25,11 +25,7 @@ import { BackupModule } from './admin/backup/backup.module';
 import { BacklogModule } from './backlog/backlog-module';
 import { BannersModule } from './banners/banners-module';
 import { BroadcastsModule } from './broadcasts/broadcasts-module';
-import { DocumentsModule } from './documents/documents-module';
 import { MaintenanceModeModule } from './maintenance/maintenance-mode.module';
-import { PatchNotesModule } from './patch-notes/patch-notes-module';
-import { FaqModule } from './faq/faq-module';
-import { OrganizationLogModule } from './organization-log/organization-log.module';
 
 @Module({
   imports: [
@@ -57,10 +53,6 @@ import { OrganizationLogModule } from './organization-log/organization-log.modul
     BannersModule,
     BroadcastsModule,
     MaintenanceModeModule,
-    DocumentsModule,
-    PatchNotesModule,
-    FaqModule,
-    OrganizationLogModule,
   ],
 })
 export class AppModule {}

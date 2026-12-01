@@ -16,10 +16,6 @@ import { ShopListingBadgePromotionEntity } from './entities/shop-listing-badge-p
 import { ShopListingRankPromotionEntity } from './entities/shop-listing-rank-promotion.entity';
 import { BroadcastEntity } from './entities/broadcast.entity';
 import { MaintenanceModeEntity } from './entities/maintenance-mode.entity';
-import { SystemDocumentEntity } from './entities/system-document.entity';
-import { PatchNoteEntity } from './entities/patch-note.entity';
-import { FaqEntity } from './entities/faq.entity';
-import { OrganizationLogEntity } from './entities/organization-log.entity';
 import { UserBroadcastStatusEntity } from './entities/user-broadcast-status.entity';
 import { resolvePostgresSslOption } from './postgres-ssl.config';
 import { assertDatabaseEnv } from '../validate-env';
@@ -62,10 +58,6 @@ export default new DataSource({
     BroadcastEntity,
     UserBroadcastStatusEntity,
     MaintenanceModeEntity,
-    SystemDocumentEntity,
-    PatchNoteEntity,
-    FaqEntity,
-    OrganizationLogEntity,
   ],
   migrations: [join(__dirname, 'migrations', isTypeScriptContext ? '*.ts' : '*.js')],
   synchronize: false,
