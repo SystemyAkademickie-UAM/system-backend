@@ -67,4 +67,8 @@ export class GroupEntity {
 
   @Column({ name: 'rank_show_member_avatars', type: 'boolean', default: true })
   rankShowMemberAvatars: boolean;
+
+  /** When the group row was created. Null for groups that predate this column and have no creation log. */
+  @Column({ name: 'created_at', type: 'timestamptz', nullable: true, default: () => 'NOW()' })
+  createdAt: Date | null;
 }

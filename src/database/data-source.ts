@@ -20,6 +20,8 @@ import { SystemDocumentEntity } from './entities/system-document.entity';
 import { PatchNoteEntity } from './entities/patch-note.entity';
 import { FaqEntity } from './entities/faq.entity';
 import { OrganizationLogEntity } from './entities/organization-log.entity';
+import { HttpRequestStatsEntity } from './entities/http-request-stats.entity';
+import { UserDailyActivityEntity } from './entities/user-daily-activity.entity';
 import { UserBroadcastStatusEntity } from './entities/user-broadcast-status.entity';
 import { resolvePostgresSslOption } from './postgres-ssl.config';
 import { assertDatabaseEnv } from '../validate-env';
@@ -66,6 +68,8 @@ export default new DataSource({
     PatchNoteEntity,
     FaqEntity,
     OrganizationLogEntity,
+    HttpRequestStatsEntity,
+    UserDailyActivityEntity,
   ],
   migrations: [join(__dirname, 'migrations', isTypeScriptContext ? '*.ts' : '*.js')],
   synchronize: false,

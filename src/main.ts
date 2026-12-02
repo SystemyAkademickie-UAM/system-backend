@@ -9,7 +9,7 @@ import passport from 'passport';
 import { AppModule } from './app-module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
 import { ValidationExceptionFilter } from './common/filters/validation-exception.filter';
-import { DEFAULT_CORS_ORIGINS } from './constants/cors-constants';
+import { readConfiguredCorsOrigins } from './constants/cors-constants';
 import { HTTP_HOST, HTTP_PORT } from './constants/server-constants';
 import { assertRequiredEnv } from './validate-env';
 import { setupSwagger } from './swagger/swagger-setup';
@@ -51,10 +51,7 @@ async function bootstrap(): Promise<void> {
   app.use(express.urlencoded({ extended: false }));
   app.use(cookieParser());
   app.use(passport.initialize());
-  const corsOriginEnv = process.env.CORS_ORIGIN;
-  const corsOrigins = corsOriginEnv
-    ? corsOriginEnv.split(',').map((origin) => origin.trim()).filter(Boolean)
-    : [...DEFAULT_CORS_ORIGINS];
+  const corsOrigins = readConfiguredCorsOrigins();
   app.enableCors({
     origin: corsOrigins,
     credentials: true,

@@ -27,6 +27,17 @@ export class AdminAccessService {
   }
 
   /**
+   * Statistics are visible only while the selected session role is super.
+   * Holding a super account and working as lecturer or administrator is not enough.
+   */
+  async assertSelectedSuperAdmin(req: Request): Promise<void> {
+    const actor = await this.resolveAccountDeletionActor(req);
+    if (!actor.isSuperAdmin || actor.activeRole !== SUPER_ROLE_NAME) {
+      throw new ForbiddenException('Not authorized');
+    }
+  }
+
+  /**
    * Super administrators may manage accounts in any organization.
    * An organization administrator may manage accounts only when the session
    * organization is that same organization.

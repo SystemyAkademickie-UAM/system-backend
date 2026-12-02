@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import type { Request } from 'express';
 
 import { SessionService } from '../auth/session/session.service';
-import { ADMINISTRATOR_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
+import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { AdminAccessService } from './admin-access.service';
 
@@ -71,5 +71,29 @@ describe('AdminAccessService', () => {
 
     await expect(service.resolveAccountDeletionActor(req, 12)).rejects.toBeInstanceOf(ForbiddenException);
     expect(userRolesService.userHasRoleInOrganization).not.toHaveBeenCalled();
+  });
+
+  it('allows statistics when the selected role is super', async () => {
+    sessionService.resolveSubjectFromRequest.mockResolvedValue({
+      userId: 4,
+      organizationId: 1,
+      activeRole: SUPER_ROLE_NAME,
+      sessionId: 1,
+    });
+    userRolesService.userHasRole.mockResolvedValue(true);
+
+    await expect(service.assertSelectedSuperAdmin(req)).resolves.toBeUndefined();
+  });
+
+  it('rejects statistics when a super account is working as lecturer', async () => {
+    sessionService.resolveSubjectFromRequest.mockResolvedValue({
+      userId: 4,
+      organizationId: 1,
+      activeRole: LECTURER_ROLE_NAME,
+      sessionId: 1,
+    });
+    userRolesService.userHasRole.mockResolvedValue(true);
+
+    await expect(service.assertSelectedSuperAdmin(req)).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
