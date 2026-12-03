@@ -1857,7 +1857,8 @@ Manage public templates published in the template gallery (`education.group_temp
       "creatorNickname": "ProfA",
       "creatorLegalName": "Jan Kowalski",
       "creatorDisplayName": "ProfA (Jan Kowalski)",
-      "createdAt": "2026-11-20T10:00:00.000Z"
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "publishedAt": "2026-11-21T12:30:00.000Z"
     }
   ],
   "total": 1,
@@ -1912,6 +1913,44 @@ Permanently deletes the public template from `education.group_templates` (favori
 - `401 Unauthorized` — missing or invalid session.
 - `403 Forbidden` — caller lacks role or template belongs to another organization.
 - `404 Not Found` — template does not exist or is not public.
+
+### Get gallery auto-delete settings (admin)
+
+**Endpoint:** `GET /api/admin/group-templates/retention`
+
+Returns the automatic template deletion configuration for the caller's session organization (or the organization specified via `?organizationId=` for `super`).
+
+**Query parameters:**
+
+| Parameter | Type | Rules | Description |
+| --------- | ---- | ----- | ----------- |
+| `organizationId` | integer (optional) | `>= 1` | Target organization (`super` may pass any active organization; `administrator` must omit or match session organization). |
+
+**Response:** `200 OK`
+
+```json
+{
+  "organizationId": 2,
+  "enabled": false,
+  "retentionDays": 30
+}
+```
+
+### Update gallery auto-delete settings (admin)
+
+**Endpoint:** `PUT /api/admin/group-templates/retention`
+
+Enables or disables automatic deletion of expired public gallery templates and configures the retention period in days (measured from `publishedAt`, falling back to `createdAt`). A background scheduler runs every minute and permanently deletes expired public gallery templates for active organizations where `enabled` is `true`.
+
+**Request body (JSON):**
+
+| Field | Type | Rules | Description |
+| ----- | ---- | ----- | ----------- |
+| `enabled` | boolean | required | `true` to enable automatic deletion, `false` to disable. |
+| `retentionDays` | integer | required, `1`–`3650` | Number of days after publication before public gallery templates are removed. |
+| `organizationId` | integer (optional) | `>= 1` | Target organization (for `super`; `administrator` may only target their session organization). |
+
+**Response:** `200 OK` with the updated settings object (`{ "organizationId", "enabled", "retentionDays" }`).
 
 ---
 

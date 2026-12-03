@@ -17,6 +17,9 @@ export class GroupTemplateEntity {
   @Column({ name: 'is_public', type: 'boolean', default: false })
   isPublic: boolean;
 
+  @Column({ name: 'published_at', type: 'timestamp', nullable: true, default: null })
+  publishedAt: Date | null;
+
   @Column({ name: 'creator_account_id', type: 'integer', nullable: false })
   creatorAccountId: number;
 

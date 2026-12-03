@@ -29,6 +29,8 @@ import { AdminOrganizationStorageController } from './storage/admin-organization
 import { AdminOrganizationStorageService } from './storage/admin-organization-storage.service';
 import { AdminGroupTemplatesAccessService } from './group-templates/admin-group-templates-access.service';
 import { AdminGroupTemplatesController } from './group-templates/admin-group-templates.controller';
+import { AdminGroupTemplatesRetentionService } from './group-templates/admin-group-templates-retention.service';
+import { AdminGroupTemplatesSchedulerService } from './group-templates/admin-group-templates-scheduler.service';
 import { AdminGroupTemplatesService } from './group-templates/admin-group-templates.service';
 
 @Module({
@@ -68,6 +70,8 @@ import { AdminGroupTemplatesService } from './group-templates/admin-group-templa
     AdminOrganizationStorageService,
     AdminGroupTemplatesAccessService,
     AdminGroupTemplatesService,
+    AdminGroupTemplatesRetentionService,
+    AdminGroupTemplatesSchedulerService,
   ],
 })
 export class AdminModule {}

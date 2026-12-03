@@ -61,6 +61,7 @@ function buildRawRow(overrides: Partial<AdminGroupTemplateRawRow> = {}): AdminGr
     creatorLastName: 'Kowalski',
     creatorShowNickname: true,
     createdAt: new Date('2026-11-20T10:00:00.000Z'),
+    publishedAt: new Date('2026-11-21T12:30:00.000Z'),
     ...overrides,
   };
 }
@@ -125,6 +126,7 @@ describe('AdminGroupTemplatesService', () => {
         creatorLegalName: 'Jan Kowalski',
         creatorDisplayName: 'ProfA (Jan Kowalski)',
         createdAt: '2026-11-20T10:00:00.000Z',
+        publishedAt: '2026-11-21T12:30:00.000Z',
       });
       expect('data' in actualResult.items[0]).toBe(false);
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('t.is_public = :isPublic', { isPublic: true });
