@@ -8,6 +8,7 @@ import {
   Param,
   ParseIntPipe,
   Patch,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -31,11 +32,15 @@ import {
 import { MAQ_SESSION_COOKIE_NAME } from '../../constants/session-constants';
 import type {
   AdminGroupTemplateItem,
+  AdminGroupTemplateRetentionSettings,
   PaginatedAdminGroupTemplates,
 } from './admin-group-template.types';
+import { AdminGroupTemplatesRetentionService } from './admin-group-templates-retention.service';
 import { AdminGroupTemplatesService } from './admin-group-templates.service';
+import { GetAdminGroupTemplatesRetentionQueryDto } from './dto/get-admin-group-templates-retention.query.dto';
 import { ListAdminGroupTemplatesQueryDto } from './dto/list-admin-group-templates.query.dto';
 import { UpdateAdminGroupTemplateDto } from './dto/update-admin-group-template.dto';
+import { UpdateAdminGroupTemplatesRetentionDto } from './dto/update-admin-group-templates-retention.dto';
 
 /**
  * REST controller allowing organization administrators and super administrators
@@ -45,7 +50,46 @@ import { UpdateAdminGroupTemplateDto } from './dto/update-admin-group-template.d
 @ApiCookieAuth(MAQ_SESSION_COOKIE_NAME)
 @Controller(ADMIN_GROUP_TEMPLATES_ROUTE)
 export class AdminGroupTemplatesController {
-  constructor(private readonly service: AdminGroupTemplatesService) {}
+  constructor(
+    private readonly service: AdminGroupTemplatesService,
+    private readonly retentionService: AdminGroupTemplatesRetentionService,
+  ) {}
+
+  /** Returns automatic template gallery deletion settings for the target organization. */
+  @Get('retention')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get automatic deletion settings for gallery templates (administrator or super)',
+  })
+  @ApiOkResponse({ description: 'Current auto-delete enabled flag and retention days' })
+  @ApiBadRequestResponse({ description: 'Invalid or missing organizationId for super role' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid session' })
+  @ApiForbiddenResponse({ description: 'Caller lacks role or targets another organization' })
+  @ApiNotFoundResponse({ description: 'Organization not found' })
+  getRetention(
+    @Req() req: Request,
+    @Query() query: GetAdminGroupTemplatesRetentionQueryDto,
+  ): Promise<AdminGroupTemplateRetentionSettings> {
+    return this.retentionService.getRetentionSettings(req, query.organizationId);
+  }
+
+  /** Updates automatic template gallery deletion settings for the target organization. */
+  @Put('retention')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Enable/disable automatic deletion and set retention days for gallery templates (administrator or super)',
+  })
+  @ApiOkResponse({ description: 'Updated auto-delete settings' })
+  @ApiBadRequestResponse({ description: 'Validation error or missing organizationId' })
+  @ApiUnauthorizedResponse({ description: 'Missing or invalid session' })
+  @ApiForbiddenResponse({ description: 'Caller lacks role or targets another organization' })
+  @ApiNotFoundResponse({ description: 'Organization not found' })
+  updateRetention(
+    @Req() req: Request,
+    @Body() dto: UpdateAdminGroupTemplatesRetentionDto,
+  ): Promise<AdminGroupTemplateRetentionSettings> {
+    return this.retentionService.updateRetentionSettings(req, dto);
+  }
 
   /** Lists public group templates in the gallery (metadata only, without `data`). */
   @Get()

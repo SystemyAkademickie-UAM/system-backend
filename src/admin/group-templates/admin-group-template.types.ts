@@ -23,6 +23,14 @@ export interface AdminGroupTemplateItem {
   readonly creatorLegalName: string;
   readonly creatorDisplayName: string;
   readonly createdAt: string;
+  readonly publishedAt: string | null;
+}
+
+/** Per-organization automatic template gallery deletion settings. */
+export interface AdminGroupTemplateRetentionSettings {
+  readonly organizationId: number;
+  readonly enabled: boolean;
+  readonly retentionDays: number;
 }
 
 /** Paginated list of gallery group templates returned to administrators. */
@@ -51,4 +59,5 @@ export interface AdminGroupTemplateRawRow {
   readonly creatorLastName: string | null;
   readonly creatorShowNickname: boolean | string | null;
   readonly createdAt: Date | string;
+  readonly publishedAt: Date | string | null;
 }

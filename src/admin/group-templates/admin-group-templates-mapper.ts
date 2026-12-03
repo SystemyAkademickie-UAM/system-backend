@@ -24,6 +24,13 @@ function toIsoTimestamp(value: Date | string): string {
   return new Date(value).toISOString();
 }
 
+function toOptionalIsoTimestamp(value: Date | string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  return toIsoTimestamp(value);
+}
+
 function toPublicGroupId(rawGroupId: number | string | null): number | null {
   if (rawGroupId === null || rawGroupId === undefined) {
     return null;
@@ -56,5 +63,6 @@ export function mapAdminGroupTemplateRow(row: AdminGroupTemplateRawRow): AdminGr
     creatorLegalName: legalName,
     creatorDisplayName: formatLecturerDisplay(nickname, firstName, lastName, showNickname),
     createdAt: toIsoTimestamp(row.createdAt),
+    publishedAt: toOptionalIsoTimestamp(row.publishedAt),
   };
 }

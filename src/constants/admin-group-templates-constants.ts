@@ -30,3 +30,16 @@ export const ADMIN_GROUP_TEMPLATE_DESCRIPTION_MAX_LENGTH = 5000;
 
 /** Maximum character length for a gallery search query. */
 export const ADMIN_GROUP_TEMPLATE_SEARCH_MAX_LENGTH = 200;
+
+/** Default retention window in days when template auto-deletion is enabled. */
+export const ADMIN_GROUP_TEMPLATE_RETENTION_DAYS_DEFAULT = 30;
+
+/** Minimum allowed retention window in days for template auto-deletion. */
+export const ADMIN_GROUP_TEMPLATE_RETENTION_DAYS_MIN = 1;
+
+/** Maximum allowed retention window in days for template auto-deletion. */
+export const ADMIN_GROUP_TEMPLATE_RETENTION_DAYS_MAX = 3650;
+
+/** Milliseconds in one calendar day (24 hours). */
+export const MILLISECONDS_PER_DAY = 86_400_000;
+

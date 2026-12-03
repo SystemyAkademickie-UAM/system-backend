@@ -184,6 +184,7 @@ export class GroupTemplatesExportService {
         name: templateName,
         description: description || null,
         isPublic,
+        publishedAt: isPublic ? new Date() : null,
         creatorAccountId,
         baseGroupId: groupId,
         data,

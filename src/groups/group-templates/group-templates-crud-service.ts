@@ -24,6 +24,7 @@ export interface GroupTemplateListItem {
   creatorAccountId: number;
   baseGroupId: number | null;
   createdAt: string;
+  publishedAt: string | null;
   isFavorite: boolean;
   isOwn?: boolean;
   creatorNickname?: string;
@@ -51,6 +52,7 @@ export class GroupTemplatesCrudService {
         't.name',
         't.description',
         't.isPublic',
+        't.publishedAt',
         't.creatorAccountId',
         't.baseGroupId',
         't.createdAt',
@@ -95,17 +97,9 @@ export class GroupTemplatesCrudService {
       })
       : entities;
 
-    const creatorProfiles = scope === 'public'
-      ? await this.loadCreatorProfilesByAccountIds(
-        orderedEntities.map((template) => template.creatorAccountId),
-      )
-      : new Map<number, {
-        nickname: string;
-        name: string;
-        surname: string;
-        legalName: string;
-        showNickname: boolean;
-      }>();
+    const creatorProfiles = await this.loadCreatorProfilesByAccountIds(
+      orderedEntities.map((template) => template.creatorAccountId),
+    );
 
     const items = orderedEntities.map((template) => {
       const creator = creatorProfiles.get(template.creatorAccountId);
@@ -117,20 +111,17 @@ export class GroupTemplatesCrudService {
         creatorAccountId: template.creatorAccountId,
         baseGroupId: template.baseGroupId,
         createdAt: template.createdAt.toISOString(),
+        publishedAt: template.publishedAt ? template.publishedAt.toISOString() : null,
         isFavorite: favoriteIds.has(template.id),
-        ...(scope === 'public'
-          ? {
-            isOwn: template.creatorAccountId === lecturerAccountId,
-            creatorNickname: creator?.nickname ?? '',
-            creatorLegalName: creator?.legalName ?? '',
-            creatorDisplayName: formatLecturerDisplay(
-              creator?.nickname,
-              creator?.name,
-              creator?.surname,
-              creator?.showNickname ?? true,
-            ),
-          }
-          : {}),
+        isOwn: template.creatorAccountId === lecturerAccountId,
+        creatorNickname: creator?.nickname ?? '',
+        creatorLegalName: creator?.legalName ?? '',
+        creatorDisplayName: formatLecturerDisplay(
+          creator?.nickname,
+          creator?.name,
+          creator?.surname,
+          creator?.showNickname ?? true,
+        ),
       };
     });
 
@@ -200,7 +191,14 @@ export class GroupTemplatesCrudService {
 
     if (updates.name !== undefined) template.name = updates.name;
     if (updates.description !== undefined) template.description = updates.description;
-    if (updates.isPublic !== undefined) template.isPublic = updates.isPublic;
+    if (updates.isPublic !== undefined) {
+      if (updates.isPublic && !template.isPublic) {
+        template.publishedAt = new Date();
+      } else if (!updates.isPublic) {
+        template.publishedAt = null;
+      }
+      template.isPublic = updates.isPublic;
+    }
 
     return this.templatesRepository.save(template);
   }
@@ -236,6 +234,7 @@ export class GroupTemplatesCrudService {
       name: newName,
       description: template.description,
       isPublic: false,
+      publishedAt: null,
       creatorAccountId: lecturerAccountId,
       baseGroupId: template.baseGroupId,
       data: template.data,

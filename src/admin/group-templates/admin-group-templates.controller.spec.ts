@@ -3,9 +3,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import type { Request } from 'express';
 
 import { AdminGroupTemplatesController } from './admin-group-templates.controller';
+import { AdminGroupTemplatesRetentionService } from './admin-group-templates-retention.service';
 import { AdminGroupTemplatesService } from './admin-group-templates.service';
 import { ListAdminGroupTemplatesQueryDto } from './dto/list-admin-group-templates.query.dto';
 import { UpdateAdminGroupTemplateDto } from './dto/update-admin-group-template.dto';
+import { UpdateAdminGroupTemplatesRetentionDto } from './dto/update-admin-group-templates-retention.dto';
 
 describe('AdminGroupTemplatesController', () => {
   let controller: AdminGroupTemplatesController;
@@ -14,6 +16,10 @@ describe('AdminGroupTemplatesController', () => {
     getTemplateById: jest.Mock;
     updateTemplate: jest.Mock;
     deleteTemplate: jest.Mock;
+  };
+  let mockRetentionService: {
+    getRetentionSettings: jest.Mock;
+    updateRetentionSettings: jest.Mock;
   };
   const validationPipe = new ValidationPipe({
     whitelist: true,
@@ -29,9 +35,16 @@ describe('AdminGroupTemplatesController', () => {
       updateTemplate: jest.fn(),
       deleteTemplate: jest.fn(),
     };
+    mockRetentionService = {
+      getRetentionSettings: jest.fn(),
+      updateRetentionSettings: jest.fn(),
+    };
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AdminGroupTemplatesController],
-      providers: [{ provide: AdminGroupTemplatesService, useValue: mockService }],
+      providers: [
+        { provide: AdminGroupTemplatesService, useValue: mockService },
+        { provide: AdminGroupTemplatesRetentionService, useValue: mockRetentionService },
+      ],
     }).compile();
     controller = module.get<AdminGroupTemplatesController>(AdminGroupTemplatesController);
   });
@@ -66,6 +79,17 @@ describe('AdminGroupTemplatesController', () => {
     mockService.deleteTemplate.mockResolvedValue(undefined);
     await controller.deleteTemplate(mockRequest, 5);
     expect(mockService.deleteTemplate).toHaveBeenCalledWith(mockRequest, 5);
+  });
+
+  it('delegates getRetention and updateRetention to retentionService', async () => {
+    const expectedSettings = { organizationId: 2, enabled: true, retentionDays: 30 };
+    mockRetentionService.getRetentionSettings.mockResolvedValue(expectedSettings);
+    mockRetentionService.updateRetentionSettings.mockResolvedValue(expectedSettings);
+    await expect(controller.getRetention(mockRequest, { organizationId: 2 })).resolves.toBe(expectedSettings);
+    expect(mockRetentionService.getRetentionSettings).toHaveBeenCalledWith(mockRequest, 2);
+    const inputBody = { enabled: true, retentionDays: 30, organizationId: 2 };
+    await expect(controller.updateRetention(mockRequest, inputBody)).resolves.toBe(expectedSettings);
+    expect(mockRetentionService.updateRetentionSettings).toHaveBeenCalledWith(mockRequest, inputBody);
   });
 
   describe('DTO validation', () => {
@@ -121,6 +145,26 @@ describe('AdminGroupTemplatesController', () => {
         validationPipe.transform(
           { limit: '10abc' },
           { type: 'query', metatype: ListAdminGroupTemplatesQueryDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('validates enabled boolean and retentionDays bounds in UpdateAdminGroupTemplatesRetentionDto', async () => {
+      const actualDisabled = (await validationPipe.transform(
+        { enabled: false, retentionDays: 14 },
+        { type: 'body', metatype: UpdateAdminGroupTemplatesRetentionDto },
+      )) as UpdateAdminGroupTemplatesRetentionDto;
+      expect(actualDisabled).toEqual({ enabled: false, retentionDays: 14 });
+      await expect(
+        validationPipe.transform(
+          { retentionDays: 14 },
+          { type: 'body', metatype: UpdateAdminGroupTemplatesRetentionDto },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        validationPipe.transform(
+          { enabled: false, retentionDays: 0 },
+          { type: 'body', metatype: UpdateAdminGroupTemplatesRetentionDto },
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
     });

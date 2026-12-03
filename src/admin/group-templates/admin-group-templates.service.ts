@@ -176,6 +176,7 @@ export class AdminGroupTemplatesService {
       .addSelect('usr.name', 'creatorFirstName')
       .addSelect('usr.surname', 'creatorLastName')
       .addSelect('usr.show_nickname', 'creatorShowNickname')
-      .addSelect('t.created_at', 'createdAt');
+      .addSelect('t.created_at', 'createdAt')
+      .addSelect('t.published_at', 'publishedAt');
   }
 }
