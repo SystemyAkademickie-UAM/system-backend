@@ -32,6 +32,7 @@ import { MaintenanceModeModule } from './maintenance/maintenance-mode.module';
 import { PatchNotesModule } from './patch-notes/patch-notes-module';
 import { FaqModule } from './faq/faq-module';
 import { OrganizationLogModule } from './organization-log/organization-log.module';
+import { GroupStatisticsCacheModule } from './groups/statistics/group-statistics-cache.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { OrganizationLogModule } from './organization-log/organization-log.modul
     BackupModule,
     CounterModule,
     GamificationModule,
+    GroupStatisticsCacheModule,
     GroupsModule,
     StagesModule,
     ActivitiesModule,

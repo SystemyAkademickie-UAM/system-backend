@@ -43,6 +43,7 @@ import { EnrollmentCodesService } from './enrollment-codes-service';
 import { ShopItemsService } from '../gamification/shop-items-service';
 import { BadgeTiersService } from '../gamification/badge-tiers-service';
 import { BacklogService } from '../backlog/backlog-service';
+import { GroupStatisticsCacheService } from './statistics/group-statistics-cache.service';
 import { formatLecturerDisplay as buildLecturerDisplayLabel } from '../utils/lecturer-display.util';
 
 export type CreateGroupResponseBody = { statusCode: number; group: number };
@@ -151,7 +152,8 @@ export class GroupsService {
     @InjectRepository(StudentStatsEntity)
     private readonly studentStatsRepository: Repository<StudentStatsEntity>,
     @Optional() private readonly organizationLogService?: OrganizationLogService,
-    @Optional() private readonly badgeTiersService?: BadgeTiersService) { }
+    @Optional() private readonly badgeTiersService?: BadgeTiersService,
+    @Optional() private readonly groupStatisticsCache?: GroupStatisticsCacheService) { }
 
   async assertLecturerOwnsGroupAndGetAccountId(
     userId: number,
@@ -508,6 +510,7 @@ export class GroupsService {
           shopOpen: true,
         });
       }
+      this.groupStatisticsCache?.invalidateGroup(internalGroupId);
       return {
         statusCode: GROUP_API_JSON_STATUS_OK,
         group: internalGroupId + GROUP_RESPONSE_GROUP_ID_OFFSET,
@@ -659,6 +662,7 @@ export class GroupsService {
           livesShopEnabled: body.livesShopEnabled,
         });
       }
+      this.groupStatisticsCache?.invalidateGroup(internalGroupId);
       return {
         statusCode: GROUP_API_JSON_STATUS_OK,
         group: internalGroupId + GROUP_RESPONSE_GROUP_ID_OFFSET,
@@ -1030,6 +1034,7 @@ export class GroupsService {
       await manager.delete(GroupEntity, { id: internalGroupId });
     });
 
+    this.groupStatisticsCache?.invalidateGroup(internalGroupId);
     return { success: true, message: 'Grupa została pomyślnie usunięta.' };
   }
 
@@ -1251,6 +1256,7 @@ export class GroupsService {
       }
     });
 
+    this.groupStatisticsCache?.invalidateGroup(internalGroupId);
     return { success: true, message: 'Zaktualizowano członków grupy.' };
   }
 
