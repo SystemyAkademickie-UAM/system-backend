@@ -15,6 +15,7 @@ import { GroupAuthorizationModule } from '../groups/group-authorization.module';
 import { GamificationModule } from '../gamification/gamification-module';
 import { OrganizationLogModule } from '../organization-log/organization-log.module';
 import { BacklogModule } from '../backlog/backlog-module';
+import { GroupGamificationReportService } from './group-gamification-report.service';
 import { ReportsService } from './reports-service';
 import { StudentBadgesService } from './student-badges-service';
 import { StudentManagementController } from './student-management-controller';
@@ -45,6 +46,12 @@ import { StudentProgressService } from './student-progress-service';
     OrganizationLogModule,
   ],
   controllers: [StudentManagementController],
-  providers: [StudentManagementService, StudentBadgesService, StudentProgressService, ReportsService],
+  providers: [
+    StudentManagementService,
+    StudentBadgesService,
+    StudentProgressService,
+    ReportsService,
+    GroupGamificationReportService,
+  ],
 })
 export class StudentManagementModule {}

@@ -7,15 +7,20 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseEnumPipe,
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 
 import { toInternalGroupId } from '../constants/group-api-constants';
+import { GroupGamificationReportService } from './group-gamification-report.service';
+import { GroupReportFormat, ShopReportDetailFlag } from './group-report-format';
 import { ReportsService } from './reports-service';
 import { StudentBadgesService } from './student-badges-service';
 import { StudentManagementService } from './student-management-service';
@@ -38,6 +43,7 @@ export class StudentManagementController {
     private readonly studentBadgesService: StudentBadgesService,
     private readonly studentProgressService: StudentProgressService,
     private readonly reportsService: ReportsService,
+    private readonly groupGamificationReportService: GroupGamificationReportService,
     private readonly shopStudentService: ShopStudentService) {}
 
   // ── Part 1: Student list table ──────────────────────────────────────
@@ -327,5 +333,63 @@ export class StudentManagementController {
       req,
       toInternalGroupId(publicGroupId),
       accountId);
+  }
+
+  // ── Part 5: Group gamification and shop reports ────────────────────
+  // reports/gamification supersedes reports/group when the full group state is needed.
+
+  /**
+   * Returns the whole-group gamification report as JSON, or a wide CSV when format=csv.
+   */
+  @Get(':groupId/reports/gamification')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Group gamification report for the lecturer, an administrator, or super' })
+  async getGamificationReport(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Query('format', new ParseEnumPipe(GroupReportFormat, { optional: true })) format: GroupReportFormat | undefined,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<unknown> {
+    const report = await this.groupGamificationReportService.getGroupGamificationReport(
+      req,
+      toInternalGroupId(publicGroupId),
+    );
+    if ((format ?? GroupReportFormat.Json) === GroupReportFormat.Json) {
+      return report;
+    }
+    this.setCsvHeaders(res, `report-gamification-${publicGroupId}.csv`);
+    return this.groupGamificationReportService.renderGamificationCsv(report);
+  }
+
+  /**
+   * Returns the group shop report as JSON, or a CSV when format=csv.
+   * detail=1 adds the purchase log and, for CSV, replaces the item table with that log.
+   */
+  @Get(':groupId/reports/shop')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Group shop report for the lecturer, an administrator, or super' })
+  async getShopReport(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Query('format', new ParseEnumPipe(GroupReportFormat, { optional: true })) format: GroupReportFormat | undefined,
+    @Query('detail', new ParseEnumPipe(ShopReportDetailFlag, { optional: true })) detail: ShopReportDetailFlag | undefined,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<unknown> {
+    const includePurchases = detail === ShopReportDetailFlag.On;
+    const report = await this.groupGamificationReportService.getGroupShopReport(
+      req,
+      toInternalGroupId(publicGroupId),
+      includePurchases,
+    );
+    if ((format ?? GroupReportFormat.Json) === GroupReportFormat.Json) {
+      return report;
+    }
+    this.setCsvHeaders(res, `report-shop-${publicGroupId}.csv`);
+    return this.groupGamificationReportService.renderShopCsv(report);
+  }
+
+  private setCsvHeaders(res: Response, filename: string): void {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   }
 }
