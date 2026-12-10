@@ -15,12 +15,7 @@ import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
-
-/** UTF-8 BOM prefix for Excel compatibility. */
-const CSV_BOM = '\uFEFF';
-
-/** CSV field separator — semicolon works better with Polish Excel locale. */
-const CSV_SEPARATOR = ';';
+import { serializeCsv } from './csv.util';
 
 /** Student row from the enrollment join query. */
 interface StudentRow {
@@ -207,7 +202,7 @@ export class ReportsService {
         completions.has(`${student.accountId}:${sa.activityId}`) ? '1' : '0');
       rows.push([studentLabel, ...cells]);
     }
-    return this.serializeCsv(header, rows);
+    return serializeCsv(header, rows);
   }
 
   private buildStudentCsv(
@@ -224,34 +219,7 @@ export class ReportsService {
         : '0';
       rows.push([studentLabel, sa.stageName, sa.activityName, isCompleted]);
     }
-    return this.serializeCsv(header, rows);
-  }
-
-  private serializeCsv(header: string[], rows: string[][]): string {
-    const escapedHeader = header.map((h) => this.escapeCsvField(h));
-    const escapedRows = rows.map((row) =>
-      row.map((cell) => this.escapeCsvField(cell)));
-    const lines = [
-      escapedHeader.join(CSV_SEPARATOR),
-      ...escapedRows.map((row) => row.join(CSV_SEPARATOR)),
-    ];
-    return CSV_BOM + lines.join('\r\n') + '\r\n';
-  }
-
-  private escapeCsvField(value: string): string {
-    let escaped = value;
-    if (/^[=+\-@\t\r]/.test(escaped)) {
-      escaped = "'" + escaped;
-    }
-    if (
-      escaped.includes(CSV_SEPARATOR) ||
-      escaped.includes('"') ||
-      escaped.includes('\n') ||
-      escaped.includes('\r')
-    ) {
-      return `"${escaped.replace(/"/g, '""')}"`;
-    }
-    return escaped;
+    return serializeCsv(header, rows);
   }
 
   private formatStudentName(student: StudentRow): string {
