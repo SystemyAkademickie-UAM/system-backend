@@ -434,6 +434,12 @@ Downloads a report restricted to a single stage. Rows = all students, Columns = 
 **Endpoint:** `GET /api/groups/:groupId/reports/student/:accountId`
 Downloads a flat report for a single student. Columns: `Student;Stage;Activity;Completed`.
 
+**Endpoint:** `GET /api/groups/:groupId/reports/gamification?format=json|csv`
+Whole-group gamification report. Default `format=json`. `format=csv` downloads `report-gamification-<groupId>.csv` (`;`, UTF-8 BOM). See the later "CSV Reports (lecturer)" section for the column list and auth.
+
+**Endpoint:** `GET /api/groups/:groupId/reports/shop?format=json|csv&detail=0|1`
+Group shop report. `detail=1` adds the purchase log. CSV filename `report-shop-<groupId>.csv`.
+
 ---
 
 ## User groups (student & lecturer)
@@ -1481,6 +1487,54 @@ Downloads a matrix report for all students, filtered to a single stage.
 **Endpoint:** `GET /api/groups/:groupId/reports/student/:accountId`
 
 Downloads a flat report for a single student.
+
+### Group gamification report
+**Endpoint:** `GET /api/groups/:groupId/reports/gamification`
+
+**Auth:** owner lecturer, organization administrator, or super (`maq_session` / bearer). The three CSV endpoints above stay lecturer-owner only.
+
+**Query:** `format=json` (default) or `format=csv`. Any other value is `400`. Unknown group is `404`. Anyone else is `403`.
+
+JSON `group.id` is the public group id. `activities[]` is the column dictionary, including hidden activities (`isVisible: false`). Each student has `activities.items[]` keyed by `activityId` with `status` `completed` or `not_completed`, `completedAt`, and `reward`. There is no score column. `livesLost` is the sum of negative `LIVES_CHANGED` deltas. Secret badges are returned unmasked. `items.owned` is current inventory. `items.purchased` and `items.usedHistory` come from `SHOP_PURCHASE` and `ITEM_USED` backlog events. An extra-life purchase is listed under purchased and has owned quantity 0.
+
+```json
+{
+  "generatedAt": "2026-12-10T18:00:00.000Z",
+  "group": { "id": 100007, "name": "Quest Group", "currency": "XP", "currencyEmoji": "star", "livesEnabled": true, "livesLabel": "Hearts" },
+  "activities": [{ "id": 1, "stageId": 1, "stageName": "Quest", "name": "Walk", "reward": 5, "isVisible": true }],
+  "students": [{
+    "accountId": 11,
+    "name": "Jan",
+    "surname": "Kowalski",
+    "nickname": "J",
+    "email": "jan@example.test",
+    "rank": { "id": 3, "name": "Adventurer", "requiredPoints": 10 },
+    "autoRank": true,
+    "currency": 20,
+    "totalEarned": 40,
+    "lives": 2,
+    "livesLost": 1,
+    "activities": { "completed": 1, "total": 1, "items": [{ "activityId": 1, "status": "completed", "completedAt": "2026-12-01T10:00:00.000Z", "reward": 5 }] },
+    "badges": [{ "id": 9, "name": "Secret Star", "rarity": "rare", "isSecret": true }],
+    "items": {
+      "owned": [{ "itemId": 4, "name": "Potion", "quantity": 2 }],
+      "purchased": [{ "itemId": 4, "name": "Potion", "price": 12, "at": "2026-12-02T10:00:00.000Z" }],
+      "usedHistory": [{ "itemId": 4, "name": "Potion", "at": "2026-12-03T10:00:00.000Z" }],
+      "purchasedCount": 1,
+      "usedCount": 1
+    }
+  }]
+}
+```
+
+CSV is one row per student: `Student;Nickname;Rank;Currency;TotalEarned;Lives`, then one `1`/`0` column per activity named `<Stage> > <Activity>`, then `ActivitiesDone`, `Badges`, then one owned-quantity column per product, then `<name> (kupione)` and `<name> (użyte)`.
+
+### Group shop report
+**Endpoint:** `GET /api/groups/:groupId/reports/shop`
+
+**Query:** `format=json|csv` and `detail=0|1` (default `0`). `detail=1` adds `purchases[]` (`at`, `accountId`, `student`, `itemId`, `itemName`, `price`). For CSV, `detail=1` downloads that log instead of the item table.
+
+Each item has `itemId`, `name`, `categories`, `isExtraLife`, `isPublished`, `listed`, `basePrice`, `minPrice`, `stockQuantity` (`null` means unlimited), `perStudentLimit`, `purchasedCount`, `usedCount`, `ownedNow`, `revenue`, `buyers`, `lastPurchaseAt`. A backlog item whose catalog row was deleted is kept with `listed: false`. `totals` has `purchases`, `uses`, `revenue`, `distinctBuyers`, `itemsListed`, `itemsNeverBought`.
 
 ---
 
