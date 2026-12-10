@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 
 import { ActivityEntity } from '../../database/entities/activity.entity';
 import { BadgeEntity } from '../../database/entities/badge.entity';
+import { BadgeTierEntity } from '../../database/entities/badge-tier.entity';
 import { GroupEntity } from '../../database/entities/group.entity';
 import { GroupTemplateEntity } from '../../database/entities/group-template.entity';
 import { ItemCategoryEntity } from '../../database/entities/item-category.entity';
@@ -41,7 +42,11 @@ export class GroupTemplatesExportService {
         throw new NotFoundException(`Group ${groupId} not found`);
       }
 
-      // ── Badges & Ranks ─────────────────────────────────────
+      // ── Badges, Tiers & Ranks ──────────────────────────────
+      const badgeTiers = await manager.find(BadgeTierEntity, {
+        where: { groupId },
+        order: { displayOrder: 'ASC', id: 'ASC' },
+      });
       const badges = await manager.find(BadgeEntity, { where: { groupId } });
       const ranks = await manager.find(RankEntity, { where: { groupId } });
 
@@ -157,6 +162,14 @@ export class GroupTemplatesExportService {
           startingLives: group.startingLives,
           livesIcon: group.livesIcon,
         },
+        badgeTiers: badgeTiers.map((tier) => ({
+          id: tier.id,
+          groupId: tier.groupId,
+          name: tier.name,
+          color: tier.color,
+          displayOrder: tier.displayOrder,
+          defaultKey: tier.defaultKey,
+        })),
         badges,
         ranks,
         itemCategories,

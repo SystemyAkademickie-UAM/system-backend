@@ -98,6 +98,10 @@ describe('StudentProfileService — earnedBadges.isSecret', () => {
           name: 'Pierwsze kroki',
           icon: '🏅',
           rarity: 'common',
+          tierId: 11,
+          tierName: 'Zwykła',
+          tierColor: '#00eeff',
+          tierDisplayOrder: 0,
           storyDescription: null,
           educationalDescription: 'Opis',
           rewardAmount: 10,
@@ -108,6 +112,10 @@ describe('StudentProfileService — earnedBadges.isSecret', () => {
           name: 'Ukryty mistrz',
           icon: '🦉',
           rarity: 'epic',
+          tierId: null,
+          tierName: null,
+          tierColor: null,
+          tierDisplayOrder: null,
           storyDescription: 'Tajemnica',
           educationalDescription: 'Sekret',
           rewardAmount: 42,
@@ -129,8 +137,20 @@ describe('StudentProfileService — earnedBadges.isSecret', () => {
       expect(actual.usedItemsCount).toBe(1);
       expect(actual.lostLivesCount).toBe(1);
       expect(actual.earnedBadges).toEqual([
-        expect.objectContaining({ id: 1, name: 'Pierwsze kroki', isSecret: false }),
-        expect.objectContaining({ id: 2, name: 'Ukryty mistrz', isSecret: true }),
+        expect.objectContaining({
+          id: 1,
+          name: 'Pierwsze kroki',
+          tierId: 11,
+          tier: { id: 11, name: 'Zwykła', color: '#00eeff', displayOrder: 0 },
+          isSecret: false,
+        }),
+        expect.objectContaining({
+          id: 2,
+          name: 'Ukryty mistrz',
+          tierId: null,
+          tier: null,
+          isSecret: true,
+        }),
       ]);
     }
   });

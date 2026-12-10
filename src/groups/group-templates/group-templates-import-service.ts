@@ -1,9 +1,10 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 
 import { ActivityEntity } from '../../database/entities/activity.entity';
 import { BadgeEntity } from '../../database/entities/badge.entity';
+import { BadgeTierEntity } from '../../database/entities/badge-tier.entity';
 import { GroupEntity } from '../../database/entities/group.entity';
 import { GroupTemplateEntity } from '../../database/entities/group-template.entity';
 import { ItemCategoryEntity } from '../../database/entities/item-category.entity';
@@ -13,9 +14,11 @@ import { RankEntity } from '../../database/entities/rank.entity';
 import { ShopListingEntity } from '../../database/entities/shop-listing.entity';
 import { StageEntity } from '../../database/entities/stage.entity';
 
-import type { GroupTemplateData } from './group-template-data.interface';
+import type { GroupTemplateBadgeTier, GroupTemplateData } from './group-template-data.interface';
 import { mapLegacyBadgeDiscount, mapLegacyRankDiscount } from './group-template-legacy-discount';
+import { BadgeTiersService } from '../../gamification/badge-tiers-service';
 import { ShopItemsService } from '../../gamification/shop-items-service';
+import { DEFAULT_BADGE_TIERS } from '../../constants/badge-tiers-constants';
 import { EXTRA_LIFE_ITEM_NAME } from '../../constants/extra-life-constants';
 @Injectable()
 export class GroupTemplatesImportService {
@@ -24,6 +27,7 @@ export class GroupTemplatesImportService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly shopItemsService: ShopItemsService,
+    @Optional() private readonly badgeTiersService?: BadgeTiersService,
   ) {}
 
   async createGroupFromTemplate(
@@ -64,10 +68,17 @@ export class GroupTemplatesImportService {
 
       await this.shopItemsService.ensureDefaultExtraLifeItem(newGroupId, manager);
 
+      // 2b. Create Badge Tiers (from template or default 4 for legacy templates)
+      const tierMapping = await this.importBadgeTiers(manager, newGroupId, data.badgeTiers);
+
       // 3. Create Badges & keep ID mapping
       const badgeIdMap = new Map<number, number>(); // old -> new
       for (const oldBadge of data.badges || []) {
         const badgeDiscount = mapLegacyBadgeDiscount(oldBadge);
+        const mappedTierId =
+          (oldBadge.tierId != null ? tierMapping.byOldId.get(oldBadge.tierId) : undefined)
+          ?? tierMapping.byDefaultKey.get(oldBadge.rarity)
+          ?? tierMapping.fallbackTierId;
         const badgeEntity = manager.create(BadgeEntity, {
           groupId: newGroupId,
           name: oldBadge.name,
@@ -76,6 +87,7 @@ export class GroupTemplatesImportService {
           storyDescription: oldBadge.storyDescription,
           rewardAmount: oldBadge.rewardAmount,
           rarity: oldBadge.rarity,
+          tierId: mappedTierId,
           globalDiscountType: badgeDiscount.globalDiscountType,
           globalDiscountValue: badgeDiscount.globalDiscountValue,
           isSecret: oldBadge.isSecret ?? false,
@@ -227,5 +239,65 @@ export class GroupTemplatesImportService {
 
       return savedGroup;
     });
+  }
+
+  private async importBadgeTiers(
+    manager: EntityManager,
+    newGroupId: number,
+    templateTiers?: GroupTemplateBadgeTier[]): Promise<{
+    byOldId: Map<number, number>;
+    byDefaultKey: Map<string, number>;
+    fallbackTierId: number | null;
+  }> {
+    const byOldId = new Map<number, number>();
+    const byDefaultKey = new Map<string, number>();
+    let fallbackTierId: number | null = null;
+    if (Array.isArray(templateTiers) && templateTiers.length > 0) {
+      for (const oldTier of templateTiers) {
+        const tierEntity = manager.create(BadgeTierEntity, {
+          groupId: newGroupId,
+          name: oldTier.name,
+          color: oldTier.color,
+          displayOrder: oldTier.displayOrder,
+          defaultKey: oldTier.defaultKey ?? null,
+        });
+        const savedTier = await manager.save(BadgeTierEntity, tierEntity);
+        byOldId.set(oldTier.id, savedTier.id);
+        if (savedTier.defaultKey) {
+          byDefaultKey.set(savedTier.defaultKey, savedTier.id);
+        }
+        if (fallbackTierId === null) {
+          fallbackTierId = savedTier.id;
+        }
+      }
+      return { byOldId, byDefaultKey, fallbackTierId };
+    }
+    const seededTiers = this.badgeTiersService
+      ? await this.badgeTiersService.seedDefaultTiersForGroup(newGroupId, manager)
+      : await this.seedDefaultTiersDirectly(manager, newGroupId);
+    for (const tier of seededTiers) {
+      if (tier.defaultKey) {
+        byDefaultKey.set(tier.defaultKey, tier.id);
+      }
+      if (fallbackTierId === null) {
+        fallbackTierId = tier.id;
+      }
+    }
+    return { byOldId, byDefaultKey, fallbackTierId };
+  }
+
+  private async seedDefaultTiersDirectly(manager: EntityManager, groupId: number): Promise<BadgeTierEntity[]> {
+    const created: BadgeTierEntity[] = [];
+    for (const seed of DEFAULT_BADGE_TIERS) {
+      const entity = manager.create(BadgeTierEntity, {
+        groupId,
+        name: seed.name,
+        color: seed.color,
+        displayOrder: seed.displayOrder,
+        defaultKey: seed.defaultKey,
+      });
+      created.push(await manager.save(BadgeTierEntity, entity));
+    }
+    return created;
   }
 }

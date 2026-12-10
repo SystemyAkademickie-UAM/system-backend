@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { SessionService } from '../auth/session/session.service';
 import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME, STUDENT_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
+import type { BadgeTierSummary } from '../gamification/badge-tier-summary.type';
 import { UserRolesService } from '../user-roles/user-roles-service';
 
 export type StudentProfileBadgeItem = {
@@ -13,6 +14,8 @@ export type StudentProfileBadgeItem = {
   name: string;
   icon: string | null;
   rarity: string;
+  tierId: number | null;
+  tier: BadgeTierSummary | null;
   storyDescription: string | null;
   educationalDescription: string | null;
   rewardAmount: number | null;
@@ -82,6 +85,10 @@ type EarnedBadgeRow = {
   name: string;
   icon: string | null;
   rarity: string | null;
+  tierId: number | null;
+  tierName: string | null;
+  tierColor: string | null;
+  tierDisplayOrder: number | null;
   storyDescription: string | null;
   educationalDescription: string | null;
   rewardAmount: number | null;
@@ -220,12 +227,17 @@ export class StudentProfileService {
          b.name                       AS "name",
          b.icon                       AS "icon",
          b.rarity                     AS "rarity",
+         b.tier_id                    AS "tierId",
+         bt.name                      AS "tierName",
+         bt.color                     AS "tierColor",
+         bt.display_order             AS "tierDisplayOrder",
          b.story_description          AS "storyDescription",
          b.educational_description    AS "educationalDescription",
          b.reward_amount              AS "rewardAmount",
          b.is_secret                  AS "isSecret"
        FROM gamification.earned_badges eb
        JOIN gamification.badges b ON b.id = eb.badge_id
+       LEFT JOIN gamification.badge_tiers bt ON bt.id = b.tier_id
        WHERE eb.enrollment_id = $1
        ORDER BY b.id ASC`,
       [row.enrollmentId]);
@@ -235,6 +247,16 @@ export class StudentProfileService {
       name: badge.name,
       icon: badge.icon,
       rarity: badge.rarity ?? 'common',
+      tierId: badge.tierId ?? null,
+      tier:
+        badge.tierId != null && badge.tierName != null && badge.tierColor != null
+          ? {
+            id: Number(badge.tierId),
+            name: badge.tierName,
+            color: badge.tierColor,
+            displayOrder: Number(badge.tierDisplayOrder ?? 0),
+          }
+          : null,
       storyDescription: badge.storyDescription,
       educationalDescription: badge.educationalDescription,
       rewardAmount: badge.rewardAmount,

@@ -37,6 +37,12 @@ export class CreateBadgeDto {
   @IsEnum(BadgeRarity)
   rarity?: BadgeRarity;
 
+  /** Target per-group badge tier id (`gamification.badge_tiers.id`). */
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  tierId?: number;
+
   /** Secret badge: details hidden from students until earned (default `false`). */
   @IsOptional()
   @IsBoolean()
