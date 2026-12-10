@@ -30,6 +30,7 @@ export interface StudentListItem {
   email: string;
   avatarId: number;
   avatarUrl: string | null;
+  bio: string | null;
   rankId: number | null;
   currency: number;
   totalEarned: number;
@@ -45,6 +46,7 @@ export interface ParticipantListItem {
   accountId: number;
   nickname: string;
   avatarUrl: string | null;
+  bio?: string | null;
   name?: string;
   surname?: string;
   rankId?: number | null;
@@ -93,6 +95,7 @@ export class StudentManagementService {
          u.email         AS "email",
          u.avatar_id     AS "avatarId",
          av.image_url    AS "avatarUrl",
+         e.bio           AS "bio",
          ss.rank_id      AS "rankId",
          COALESCE(ss.currency, 0)     AS "currency",
          COALESCE(ss.total_earned, 0) AS "totalEarned",
@@ -164,6 +167,7 @@ export class StudentManagementService {
          a.id                         AS "accountId",
          u.nickname                   AS "nickname",
          av.image_url                 AS "avatarUrl",
+         e.bio                        AS "bio",
          u.name                       AS "name",
          u.surname                    AS "surname",
          ss.rank_id                   AS "rankId",
