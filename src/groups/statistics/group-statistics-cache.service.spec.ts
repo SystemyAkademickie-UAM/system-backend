@@ -33,7 +33,6 @@ function makeSampleStats(groupId: number, totalEarned = 100): GroupStatisticsRes
       totalPurchased: 6,
       totalUsed: 2,
       currentlyHeldInInventories: 4,
-      uniqueBuyers: 5,
       totalCurrencySpent: 20,
       mostPopularItems: [],
     },

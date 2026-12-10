@@ -110,7 +110,6 @@ interface ShopSummaryRow {
   total_purchased?: unknown;
   total_used?: unknown;
   currently_held?: unknown;
-  unique_buyers?: unknown;
   total_currency_spent?: unknown;
   extra_lives_purchased?: unknown;
 }
@@ -350,7 +349,6 @@ export class GroupStatisticsService {
         totalPurchased: toNumber(shopSummary.total_purchased),
         totalUsed: toNumber(shopSummary.total_used),
         currentlyHeldInInventories: toNumber(shopSummary.currently_held),
-        uniqueBuyers: toNumber(shopSummary.unique_buyers),
         totalCurrencySpent: toNumber(shopSummary.total_currency_spent),
         mostPopularItems: shopTopRows.map((row) => ({
           itemId: toNumber(row.item_id),

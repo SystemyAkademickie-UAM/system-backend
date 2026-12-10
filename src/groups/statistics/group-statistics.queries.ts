@@ -116,7 +116,6 @@ LIMIT 5
 export const GROUP_STATS_SHOP_SUMMARY_SQL = `
 WITH shop_events AS (
   SELECT
-    account_id,
     type,
     SUBSTRING(value FROM '"price"\\s*:\\s*([0-9]+)')::bigint AS parsed_price,
     (value ~ '"isExtraLife"\\s*:\\s*true') AS is_extra_life
@@ -136,7 +135,6 @@ SELECT
   COUNT(*) FILTER (WHERE type = 'SHOP_PURCHASE')::int AS total_purchased,
   COUNT(*) FILTER (WHERE type = 'ITEM_USED')::int AS total_used,
   (SELECT held_qty FROM held_items)::bigint AS currently_held,
-  COUNT(DISTINCT account_id) FILTER (WHERE type = 'SHOP_PURCHASE')::int AS unique_buyers,
   COALESCE(SUM(parsed_price) FILTER (WHERE type = 'SHOP_PURCHASE'), 0)::bigint AS total_currency_spent,
   COUNT(*) FILTER (WHERE type = 'SHOP_PURCHASE' AND is_extra_life)::int AS extra_lives_purchased
 FROM shop_events

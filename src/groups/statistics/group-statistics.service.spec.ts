@@ -173,7 +173,6 @@ describe('GroupStatisticsService', () => {
           total_purchased: zero ? 0 : 12,
           total_used: zero ? 0 : 4,
           currently_held: zero ? 0 : 8,
-          unique_buyers: zero ? 0 : 6,
           total_currency_spent: zero ? 0 : 350,
           extra_lives_purchased: zero ? 0 : 2,
         },

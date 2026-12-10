@@ -77,7 +77,6 @@ export interface GroupStatisticsResponseBody {
     totalPurchased: number;
     totalUsed: number;
     currentlyHeldInInventories: number;
-    uniqueBuyers: number;
     totalCurrencySpent: number;
     mostPopularItems: GroupStatisticsPopularShopItem[];
   };
