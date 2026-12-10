@@ -1826,6 +1826,146 @@ Permanently deletes the template from the database. Does not affect any groups a
 
 ---
 
+## Admin group templates gallery (organization administrator or super)
+
+Manage public templates published in the template gallery (`education.group_templates` with `is_public = true`). Administrators can inspect gallery metadata (name, description, source group info, creator), edit only the template **name** and **description**, and delete templates from the gallery. The heavy template content (`data` JSONB snapshot) is **never** returned or editable through these endpoints.
+
+**Authorization:** `maq_session` cookie (or `Authorization: Bearer` header).
+- Missing or invalid session → `401 Unauthorized`.
+- Caller without `administrator` (in session organization) or `super` role → `403 Forbidden`.
+- An **organization administrator** can list, view, edit, and delete only gallery templates created by accounts in their session organization. Targeting another organization (via query filter or template id) → `403 Forbidden`.
+- A **super administrator** can manage gallery templates across all organizations (optionally filtering by `organizationId`).
+
+> **Note on route path:** The base route is centralized in `ADMIN_GROUP_TEMPLATES_ROUTE` (`src/constants/admin-group-templates-constants.ts`, currently `admin/group-templates`) so it can be aligned with future admin routing in one place.
+
+### List gallery templates (admin)
+
+**Endpoint:** `GET /api/admin/group-templates`
+
+**Query parameters:**
+
+| Parameter | Type | Default | Rules | Description |
+| --------- | ---- | ------- | ----- | ----------- |
+| `limit` | integer (optional) | `20` | `1`–`100` | Maximum number of templates returned in one page. |
+| `offset` | integer (optional) | `0` | `>= 0` | Number of templates to skip. |
+| `search` | string (optional) | — | max 200 chars | Case-insensitive match against template `name`, `description`, or source group name. |
+| `organizationId` | integer (optional) | session org / all | `>= 1` | For `super`, filters to one organization (omit for all). For `administrator`, must match the session organization (`403` otherwise). |
+
+**Response:** `200 OK`
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "name": "Kurs Algorytmów – szablon",
+      "description": "Pełny kurs z 3 etapami",
+      "isPublic": true,
+      "organizationId": 2,
+      "baseGroupId": 100001,
+      "groupName": "Algorytmy 2026",
+      "groupSubjectName": "Algorytmy i Struktury Danych",
+      "creatorAccountId": 5,
+      "creatorNickname": "ProfA",
+      "creatorLegalName": "Jan Kowalski",
+      "creatorDisplayName": "ProfA (Jan Kowalski)",
+      "createdAt": "2026-11-20T10:00:00.000Z",
+      "publishedAt": "2026-11-21T12:30:00.000Z"
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+`groupName` and `groupSubjectName` resolve from the live source group (`education.groups`) when present, falling back to the stored `data.group` snapshot if the source group was later removed.
+
+### Get gallery template metadata (admin)
+
+**Endpoint:** `GET /api/admin/group-templates/:id`
+
+Returns the single template metadata object shown above (without `data`).
+
+**Errors:**
+- `401 Unauthorized` — missing or invalid session.
+- `403 Forbidden` — caller lacks role or template belongs to another organization.
+- `404 Not Found` — template does not exist or is not public (`is_public = false`).
+
+### Update gallery template metadata (admin)
+
+**Endpoint:** `PATCH /api/admin/group-templates/:id`
+
+Updates only the template's `name` and/or `description`. Sending unsupported properties (such as `data`, `isPublic`, or `baseGroupId`) or omitting both `name` and `description` returns `400 Bad Request`.
+
+**Request body (JSON):**
+
+| Field | Type | Rules | Description |
+| ----- | ---- | ----- | ----------- |
+| `name` | string (optional) | Trimmed, 1–255 chars | Updated template display name. |
+| `description` | string \| null (optional) | Trimmed, max 5000 chars | Updated template description (`null` or blank string clears it to `null`). |
+
+**Response:** `200 OK` with the updated template metadata object (same shape as `GET /api/admin/group-templates/:id`).
+
+**Errors:**
+- `400 Bad Request` — validation failure, unknown fields, or neither `name` nor `description` provided.
+- `401 Unauthorized` — missing or invalid session.
+- `403 Forbidden` — caller lacks role or template belongs to another organization.
+- `404 Not Found` — template does not exist or is not public.
+
+### Delete gallery template (admin)
+
+**Endpoint:** `DELETE /api/admin/group-templates/:id`
+
+Permanently deletes the public template from `education.group_templates` (favorite rows in `education.group_template_favorites` cascade-delete). Groups previously created from the template and drive files remain unaffected.
+
+**Response:** `204 No Content`
+
+**Errors:**
+- `401 Unauthorized` — missing or invalid session.
+- `403 Forbidden` — caller lacks role or template belongs to another organization.
+- `404 Not Found` — template does not exist or is not public.
+
+### Get gallery auto-delete settings (admin)
+
+**Endpoint:** `GET /api/admin/group-templates/retention`
+
+Returns the automatic template deletion configuration for the caller's session organization (or the organization specified via `?organizationId=` for `super`).
+
+**Query parameters:**
+
+| Parameter | Type | Rules | Description |
+| --------- | ---- | ----- | ----------- |
+| `organizationId` | integer (optional) | `>= 1` | Target organization (`super` may pass any active organization; `administrator` must omit or match session organization). |
+
+**Response:** `200 OK`
+
+```json
+{
+  "organizationId": 2,
+  "enabled": false,
+  "retentionDays": 30
+}
+```
+
+### Update gallery auto-delete settings (admin)
+
+**Endpoint:** `PUT /api/admin/group-templates/retention`
+
+Enables or disables automatic deletion of expired public gallery templates and configures the retention period in days (measured from `publishedAt`, falling back to `createdAt`). A background scheduler runs every minute and permanently deletes expired public gallery templates for active organizations where `enabled` is `true`.
+
+**Request body (JSON):**
+
+| Field | Type | Rules | Description |
+| ----- | ---- | ----- | ----------- |
+| `enabled` | boolean | required | `true` to enable automatic deletion, `false` to disable. |
+| `retentionDays` | integer | required, `1`–`3650` | Number of days after publication before public gallery templates are removed. |
+| `organizationId` | integer (optional) | `>= 1` | Target organization (for `super`; `administrator` may only target their session organization). |
+
+**Response:** `200 OK` with the updated settings object (`{ "organizationId", "enabled", "retentionDays" }`).
+
+---
+
 ## Bulk lives update (lecturer)
 
 Updates lives for one or more students in a single atomic transaction. Each student's result is

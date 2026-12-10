@@ -7,6 +7,7 @@ import { SessionModule } from '../auth/session/session.module';
 import { AccountEntity } from '../database/entities/account.entity';
 import { DriveEntity } from '../database/entities/drive.entity';
 import { GroupEntity } from '../database/entities/group.entity';
+import { GroupTemplateEntity } from '../database/entities/group-template.entity';
 import { IdpCertificateEntity } from '../database/entities/idp-certificate.entity';
 import { OrganizationEntity } from '../database/entities/organization.entity';
 import { OrganizationLogEntity } from '../database/entities/organization-log.entity';
@@ -26,6 +27,11 @@ import { AdminOrganizationsController } from './organizations/admin-organization
 import { AdminOrganizationsService } from './organizations/admin-organizations.service';
 import { AdminOrganizationStorageController } from './storage/admin-organization-storage.controller';
 import { AdminOrganizationStorageService } from './storage/admin-organization-storage.service';
+import { AdminGroupTemplatesAccessService } from './group-templates/admin-group-templates-access.service';
+import { AdminGroupTemplatesController } from './group-templates/admin-group-templates.controller';
+import { AdminGroupTemplatesRetentionService } from './group-templates/admin-group-templates-retention.service';
+import { AdminGroupTemplatesSchedulerService } from './group-templates/admin-group-templates-scheduler.service';
+import { AdminGroupTemplatesService } from './group-templates/admin-group-templates.service';
 
 @Module({
   imports: [
@@ -35,6 +41,7 @@ import { AdminOrganizationStorageService } from './storage/admin-organization-st
       AccountEntity,
       UserEntity,
       GroupEntity,
+      GroupTemplateEntity,
       DriveEntity,
       OrganizationLogEntity,
     ]),
@@ -51,6 +58,7 @@ import { AdminOrganizationStorageService } from './storage/admin-organization-st
     AdminManageableOrganizationsController,
     AdminOrganizationAccountsController,
     AdminOrganizationStorageController,
+    AdminGroupTemplatesController,
   ],
   providers: [
     AdminAccessService,
@@ -60,6 +68,10 @@ import { AdminOrganizationStorageService } from './storage/admin-organization-st
     AdminOrganizationAccountRosterService,
     AccountRemovalService,
     AdminOrganizationStorageService,
+    AdminGroupTemplatesAccessService,
+    AdminGroupTemplatesService,
+    AdminGroupTemplatesRetentionService,
+    AdminGroupTemplatesSchedulerService,
   ],
 })
 export class AdminModule {}

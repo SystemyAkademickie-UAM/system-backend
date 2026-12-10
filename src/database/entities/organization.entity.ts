@@ -18,6 +18,7 @@ import {
   ORGANIZATION_LOGIN_METHOD_SAML,
 } from '../../constants/organization-constants';
 import { ORGANIZATION_DEFAULT_STORAGE_QUOTA_BYTES } from '../../constants/organization-storage-constants';
+import { ADMIN_GROUP_TEMPLATE_RETENTION_DAYS_DEFAULT } from '../../constants/admin-group-templates-constants';
 
 /**
  * Organization tenant (`auth.organizations`); referenced by `auth.accounts.organization_id`.
@@ -161,6 +162,19 @@ export class OrganizationEntity {
     },
   })
   storageQuotaBytes: number;
+
+  /** Whether automatic deletion of expired public gallery templates is enabled. */
+  @Column({ name: 'template_auto_delete_enabled', type: 'boolean', nullable: false, default: false })
+  templateAutoDeleteEnabled: boolean;
+
+  /** Number of days after publication before public gallery templates are automatically deleted. */
+  @Column({
+    name: 'template_auto_delete_after_days',
+    type: 'integer',
+    nullable: false,
+    default: ADMIN_GROUP_TEMPLATE_RETENTION_DAYS_DEFAULT,
+  })
+  templateAutoDeleteAfterDays: number;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

@@ -99,7 +99,7 @@ describe('GroupTemplatesCrudService', () => {
 
     it('should query correctly for public scope', async () => {
       mockQueryBuilder.getManyAndCount.mockResolvedValue([
-        [{ id: 1, name: 'T1', createdAt: new Date(), creatorAccountId: 2 }],
+        [{ id: 1, name: 'T1', createdAt: new Date('2026-11-20T10:00:00.000Z'), publishedAt: new Date('2026-11-21T10:00:00.000Z'), creatorAccountId: 2 }],
         1,
       ]);
       mockAccountQueryBuilder.getRawMany.mockResolvedValue([
@@ -113,6 +113,7 @@ describe('GroupTemplatesCrudService', () => {
       expect(result.total).toBe(1);
       expect(result.items.length).toBe(1);
       expect(result.items[0].isOwn).toBe(false);
+      expect(result.items[0].publishedAt).toBe('2026-11-21T10:00:00.000Z');
       expect(result.items[0].creatorNickname).toBe('Mentor');
       expect(result.items[0].creatorDisplayName).toBe('Mentor (Jan Kowalski)');
       expect(result.items[0].creatorLegalName).toBe('Jan Kowalski');
@@ -179,15 +180,25 @@ describe('GroupTemplatesCrudService', () => {
       await expect(service.updateTemplate(1, 5, { name: 'A' })).rejects.toThrow(ForbiddenException);
     });
 
-    it('should save updates if creator', async () => {
-      const template = { id: 1, name: 'Old', creatorAccountId: 5 } as any;
+    it('should save updates if creator and set publishedAt when publishing', async () => {
+      const template = { id: 1, name: 'Old', isPublic: false, publishedAt: null, creatorAccountId: 5 } as any;
       jest.spyOn(repo, 'findOne').mockResolvedValue(template);
       const saveSpy = jest.spyOn(repo, 'save');
 
       const res = await service.updateTemplate(1, 5, { name: 'New', isPublic: true });
       expect(res.name).toBe('New');
       expect(res.isPublic).toBe(true);
+      expect(res.publishedAt).toBeInstanceOf(Date);
       expect(saveSpy).toHaveBeenCalledWith(template);
+    });
+
+    it('should clear publishedAt when unpublishing', async () => {
+      const template = { id: 1, name: 'Old', isPublic: true, publishedAt: new Date(), creatorAccountId: 5 } as any;
+      jest.spyOn(repo, 'findOne').mockResolvedValue(template);
+
+      const res = await service.updateTemplate(1, 5, { isPublic: false });
+      expect(res.isPublic).toBe(false);
+      expect(res.publishedAt).toBeNull();
     });
   });
 

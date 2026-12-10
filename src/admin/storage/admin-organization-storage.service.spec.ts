@@ -55,6 +55,8 @@ describe('AdminOrganizationStorageService', () => {
     isActive: true,
     accountLimit: 200,
     storageQuotaBytes: 104857600,
+    templateAutoDeleteEnabled: false,
+    templateAutoDeleteAfterDays: 30,
     createdAt: new Date('2026-10-01T12:00:00.000Z'),
     updatedAt: new Date('2026-10-01T12:00:00.000Z'),
   };
