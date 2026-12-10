@@ -27,6 +27,7 @@ describe('BacklogService', () => {
   beforeEach(async () => {
     backlogRepository = {
       find: jest.fn(),
+      count: jest.fn(),
       create: jest.fn(),
       save: jest.fn(),
       update: jest.fn(),
@@ -513,6 +514,7 @@ describe('BacklogService', () => {
             'LIVES_SYSTEM_CHANGED',
             'SHOP_STATUS_CHANGED',
             'POST_ADDED',
+            'INITIAL_RANK_ASSIGNED',
             'RANK_UP',
             'BADGE_EARNED',
             'ACTIVITY_COMPLETED',
@@ -598,9 +600,115 @@ describe('BacklogService', () => {
       expect(groupRepository.exist).toHaveBeenCalledWith({
         where: { id: internalGroupId, teacherAccountId: 10 },
       });
+      expect(backlogRepository.find).toHaveBeenCalledWith({
+        where: {
+          groupId: internalGroupId,
+          type: In([
+            'STUDENT_JOINED',
+            'STUDENT_INITIAL_RANK_ASSIGNED',
+            'STUDENT_BADGE_GRANTED',
+            'STUDENT_BADGE_REVOKED',
+            'SHOP_PURCHASE',
+            'ITEM_USED',
+          ]),
+        },
+        order: { date: 'DESC' },
+        take: 50,
+        skip: 0,
+      });
       expect(result).toEqual([
         { id: 1, type: 'SHOP_PURCHASE', date: mockDate.toISOString(), value: 'item_1', accountId: 10, isRead: false },
       ]);
+    });
+
+    it('should keep lecturer and student notification types disjoint and enrich new lecturer types', async () => {
+      const publicGroupId = GROUP_RESPONSE_GROUP_ID_OFFSET + 5;
+      const internalGroupId = 5;
+      const mockDate = new Date();
+
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({ userId: 1 });
+      userRolesService.resolvePrimaryRoleForUser.mockResolvedValue('lecturer');
+      userRolesService.findAccountIdForRole.mockResolvedValue(10);
+      groupRepository.exist.mockResolvedValue(true);
+
+      backlogRepository.find.mockResolvedValue([
+        {
+          id: 11,
+          groupId: internalGroupId,
+          accountId: 101,
+          type: 'STUDENT_INITIAL_RANK_ASSIGNED',
+          date: mockDate,
+          value: JSON.stringify({ rankId: 1, rankName: 'Nowicjusz', isInitialRank: true }),
+          isRead: false,
+        },
+        {
+          id: 12,
+          groupId: internalGroupId,
+          accountId: 101,
+          type: 'STUDENT_BADGE_GRANTED',
+          date: mockDate,
+          value: JSON.stringify({ badgeId: 3, badgeName: 'Pionier', rewardAmount: 25 }),
+          isRead: false,
+        },
+        {
+          id: 13,
+          groupId: internalGroupId,
+          accountId: 101,
+          type: 'STUDENT_BADGE_REVOKED',
+          date: mockDate,
+          value: JSON.stringify({ badgeId: 3, badgeName: 'Pionier' }),
+          isRead: false,
+        },
+      ]);
+      accountRepository.find.mockResolvedValue([{ id: 101, userId: 201 }]);
+      userRepository.find.mockResolvedValue([{ id: 201, nickname: 'Marek', name: 'Marek', surname: 'Nowak' }]);
+      backlogRepository.count.mockResolvedValue(3);
+
+      const groupResult = await service.getGroupBacklog({} as Request, publicGroupId, 50, 0);
+      await service.getUnreadCount({} as Request, publicGroupId);
+
+      expect(Array.isArray(groupResult)).toBe(true);
+      if (Array.isArray(groupResult)) {
+        expect(groupResult.map((item) => item.type)).toEqual([
+          'STUDENT_INITIAL_RANK_ASSIGNED',
+          'STUDENT_BADGE_GRANTED',
+          'STUDENT_BADGE_REVOKED',
+        ]);
+        for (const item of groupResult) {
+          expect(item).toMatchObject({
+            studentNickname: 'Marek',
+            studentName: 'Marek',
+            studentSurname: 'Nowak',
+          });
+        }
+      }
+
+      const unreadCall = backlogRepository.count.mock.calls[0]?.[0] as { where: { type: { _value: string[] } } };
+      const lecturerTypes = unreadCall.where.type._value;
+      expect(lecturerTypes).toEqual(
+        expect.arrayContaining([
+          'STUDENT_JOINED',
+          'STUDENT_INITIAL_RANK_ASSIGNED',
+          'STUDENT_BADGE_GRANTED',
+          'STUDENT_BADGE_REVOKED',
+          'SHOP_PURCHASE',
+          'ITEM_USED',
+        ]),
+      );
+
+      backlogRepository.find.mockResolvedValue([]);
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({ userId: 2 });
+      userRolesService.resolvePrimaryRoleForUser.mockResolvedValue('student');
+      userRolesService.findAccountIdForRole.mockResolvedValue(101);
+      enrollmentRepository.exist.mockResolvedValue(true);
+      await service.getStudentBacklog({} as Request, publicGroupId, 50, 0);
+
+      const studentCall = backlogRepository.find.mock.calls[backlogRepository.find.mock.calls.length - 1]?.[0] as {
+        where: { type: { _value: string[] } };
+      };
+      const studentTypes = studentCall.where.type._value;
+      const overlap = lecturerTypes.filter((t) => studentTypes.includes(t));
+      expect(overlap).toEqual([]);
     });
 
     it('should batch-enrich historical and new entries with student nickname, name, and surname', async () => {
