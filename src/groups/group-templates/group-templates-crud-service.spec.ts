@@ -1,11 +1,19 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
 import { GroupTemplateFavoriteEntity } from '../../database/entities/group-template-favorite.entity';
 import { GroupTemplateEntity } from '../../database/entities/group-template.entity';
+import {
+  ImportGroupTemplateDuplicateStrategy,
+  ImportGroupTemplateVisibilityMode,
+} from '../dto/group-templates-json.dto';
 import { GroupTemplatesCrudService } from './group-templates-crud-service';
+import {
+  GROUP_TEMPLATE_JSON_FORMAT,
+  GROUP_TEMPLATE_JSON_FORMAT_VERSION,
+} from './group-templates-json.validator';
 
 describe('GroupTemplatesCrudService', () => {
   let service: GroupTemplatesCrudService;
@@ -28,6 +36,7 @@ describe('GroupTemplatesCrudService', () => {
       addOrderBy: jest.fn().mockReturnThis(),
       skip: jest.fn().mockReturnThis(),
       take: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
       getManyAndCount: jest.fn(),
     };
 
@@ -55,11 +64,13 @@ describe('GroupTemplatesCrudService', () => {
           useValue: {
             createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
             findOne: jest.fn(),
+            find: jest.fn().mockResolvedValue([]),
             save: jest.fn().mockImplementation((entity: any) => Promise.resolve(entity)),
             delete: jest.fn().mockResolvedValue({ affected: 1 }),
             create: jest.fn().mockImplementation((entity: any) => entity),
             manager: {
               getRepository: jest.fn().mockReturnValue(mockAccountQueryBuilder),
+              transaction: jest.fn(),
             },
           },
         },
@@ -245,6 +256,196 @@ describe('GroupTemplatesCrudService', () => {
       await service.setTemplateFavorite(1, 5, false);
 
       expect(deleteSpy).toHaveBeenCalledWith({ accountId: 5, templateId: 1 });
+    });
+  });
+
+  describe('exportTemplatesAsJson', () => {
+    const sampleData = {
+      group: {
+        name: 'Baza',
+        subjectName: 'Przedmiot',
+        imageRef: null,
+        description: null,
+        currency: 'Monety',
+        currencyEmoji: null,
+        lives: 3,
+        startingLives: 3,
+        livesIcon: null,
+      },
+      badges: [],
+      ranks: [],
+      itemCategories: [],
+      items: [],
+      posts: [],
+      stages: [],
+    };
+
+    it('exports public templates (with optional favoritesOnly filter) without account IDs', async () => {
+      mockQueryBuilder.getMany.mockResolvedValue([
+        {
+          id: 1,
+          name: 'Publiczny',
+          description: 'Opis',
+          isPublic: true,
+          creatorAccountId: 99,
+          baseGroupId: 50,
+          data: sampleData,
+        },
+      ]);
+
+      const payload = await service.exportTemplatesAsJson(5, {
+        scope: 'public',
+        favoritesOnly: true,
+      });
+
+      expect(payload.format).toBe(GROUP_TEMPLATE_JSON_FORMAT);
+      expect(payload.formatVersion).toBe(GROUP_TEMPLATE_JSON_FORMAT_VERSION);
+      expect(payload.scope).toBe('public');
+      expect(payload.count).toBe(1);
+      expect(payload.templates[0]).toEqual({
+        name: 'Publiczny',
+        description: 'Opis',
+        isPublic: true,
+        data: sampleData,
+      });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        expect.stringContaining('group_template_favorites'),
+        { accountId: 5 },
+      );
+    });
+
+    it('exports lecturer own templates when scope=my', async () => {
+      jest.spyOn(repo, 'find').mockResolvedValue([
+        {
+          id: 2,
+          name: 'Moj szablon',
+          description: null,
+          isPublic: false,
+          creatorAccountId: 5,
+          baseGroupId: 12,
+          data: sampleData,
+        } as unknown as GroupTemplateEntity,
+      ]);
+
+      const payload = await service.exportTemplatesAsJson(5, { scope: 'my' });
+      expect(payload.scope).toBe('my');
+      expect(payload.count).toBe(1);
+      expect(payload.templates[0].name).toBe('Moj szablon');
+    });
+
+    it('throws ForbiddenException when exporting another lecturer private template by id', async () => {
+      jest.spyOn(repo, 'find').mockResolvedValue([
+        {
+          id: 3,
+          name: 'Cudzy prywatny',
+          isPublic: false,
+          creatorAccountId: 44,
+          data: sampleData,
+        } as unknown as GroupTemplateEntity,
+      ]);
+
+      await expect(service.exportTemplatesAsJson(5, { scope: 'public', ids: [3] })).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+
+    it('throws NotFoundException when requested ids do not match any template', async () => {
+      jest.spyOn(repo, 'find').mockResolvedValue([]);
+
+      await expect(service.exportTemplatesAsJson(5, { scope: 'public', ids: [999] })).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('importTemplatesFromJson', () => {
+    const validData = {
+      group: {
+        name: 'Kurs B',
+        subjectName: null,
+        imageRef: null,
+        description: null,
+        currency: null,
+        currencyEmoji: null,
+        lives: null,
+        startingLives: null,
+        livesIcon: null,
+      },
+      badges: [],
+      ranks: [],
+      itemCategories: [],
+      items: [],
+      posts: [],
+      stages: [],
+    };
+
+    it('rejects unsupported format or formatVersion', async () => {
+      await expect(
+        service.importTemplatesFromJson(5, {
+          format: 'other-format',
+          templates: [{ name: 'A', data: validData }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.importTemplatesFromJson(5, {
+          format: GROUP_TEMPLATE_JSON_FORMAT,
+          formatVersion: 99,
+          templates: [{ name: 'A', data: validData }],
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('renames duplicates and applies visibilityMode transactionally', async () => {
+      let nextId = 10;
+      const mockManager = {
+        find: jest.fn().mockResolvedValue([{ name: 'Szablon 1' }]),
+        create: jest.fn().mockImplementation((_entity, obj) => obj),
+        save: jest.fn().mockImplementation(async (_entity, obj) => ({ ...obj, id: ++nextId })),
+      };
+      (repo.manager.transaction as jest.Mock).mockImplementation(async (cb: any) => cb(mockManager));
+
+      const result = await service.importTemplatesFromJson(5, {
+        format: GROUP_TEMPLATE_JSON_FORMAT,
+        formatVersion: GROUP_TEMPLATE_JSON_FORMAT_VERSION,
+        visibilityMode: ImportGroupTemplateVisibilityMode.PRESERVE,
+        duplicateStrategy: ImportGroupTemplateDuplicateStrategy.RENAME,
+        templates: [
+          { name: 'Szablon 1', description: 'D1', isPublic: true, data: validData },
+          { name: 'Szablon 2', description: null, isPublic: false, data: validData },
+        ],
+      });
+
+      expect(result.importedCount).toBe(2);
+      expect(result.skippedCount).toBe(0);
+      expect(result.imported).toEqual([
+        { id: 11, name: 'Szablon 1 (import)', isPublic: true },
+        { id: 12, name: 'Szablon 2', isPublic: false },
+      ]);
+    });
+
+    it('skips duplicate template names when duplicateStrategy is skip and forces private by default', async () => {
+      let nextId = 20;
+      const mockManager = {
+        find: jest.fn().mockResolvedValue([{ name: 'Istniejacy' }]),
+        create: jest.fn().mockImplementation((_entity, obj) => obj),
+        save: jest.fn().mockImplementation(async (_entity, obj) => ({ ...obj, id: ++nextId })),
+      };
+      (repo.manager.transaction as jest.Mock).mockImplementation(async (cb: any) => cb(mockManager));
+
+      const result = await service.importTemplatesFromJson(5, {
+        duplicateStrategy: ImportGroupTemplateDuplicateStrategy.SKIP,
+        visibilityMode: ImportGroupTemplateVisibilityMode.PRIVATE,
+        templates: [
+          { name: 'Istniejacy', isPublic: true, data: validData },
+          { name: 'Nowy', isPublic: true, data: validData },
+        ],
+      });
+
+      expect(result.importedCount).toBe(1);
+      expect(result.skippedCount).toBe(1);
+      expect(result.skipped).toEqual([{ name: 'Istniejacy', reason: 'duplicate' }]);
+      expect(result.imported).toEqual([{ id: 21, name: 'Nowy', isPublic: false }]);
     });
   });
 });
