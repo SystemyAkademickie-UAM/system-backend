@@ -21,6 +21,8 @@ import { StudentManagementModule } from './student-management/student-management
 import { ProfileModule } from './profile/profile-module';
 import { AdminModule } from './admin/admin-module';
 import { ProductionLogsModule } from './ops/logs/production-logs.module';
+import { RequestMetricsModule } from './ops/metrics/request-metrics.module';
+import { StatisticsModule } from './admin/statistics/statistics.module';
 import { BackupModule } from './admin/backup/backup.module';
 import { BacklogModule } from './backlog/backlog-module';
 import { BannersModule } from './banners/banners-module';
@@ -43,6 +45,7 @@ import { OrganizationLogModule } from './organization-log/organization-log.modul
     LoginModule,
     AdminModule,
     ProductionLogsModule,
+    RequestMetricsModule,
     BackupModule,
     CounterModule,
     GamificationModule,
@@ -61,6 +64,7 @@ import { OrganizationLogModule } from './organization-log/organization-log.modul
     PatchNotesModule,
     FaqModule,
     OrganizationLogModule,
+    StatisticsModule,
   ],
 })
 export class AppModule {}

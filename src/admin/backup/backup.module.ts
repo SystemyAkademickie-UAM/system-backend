@@ -20,5 +20,6 @@ import { BackupService } from './backup.service';
   ],
   controllers: [BackupController],
   providers: [AdminAccessService, BackupService, BackupSchedulerService],
+  exports: [BackupService],
 })
 export class BackupModule {}

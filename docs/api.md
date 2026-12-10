@@ -159,6 +159,18 @@ Encrypted `pg_dump` (custom format) wrapped in gzip + AES-256-GCM. Super role on
 { "restored": true, "message": "Database restored successfully" }
 ```
 
+## Admin statistics (super role)
+
+`GET /api/admin/statistics/requirements`, `/overview`, `/activity`, `/performance`, `/teachers`, `/organizations`, and `/system`.
+
+**Authorization:** the selected session role must be **super** (`maq_session`). A person who holds a super account but is currently working as another role is refused. Missing session or any other selected role → `403` `{ "message": "Not authorized" }`.
+
+**Window:** `from` and `to` (`YYYY-MM-DD` in Europe/Warsaw, or an ISO datetime) or `semester` such as `2026Z`. Do not send `semester` together with `from` or `to`. The default window is the last 30 days. `/requirements` defaults to semester `2026Z`. Maximum window is 400 days.
+
+Request timing and “who was active” start when the collector is deployed. There is no history before that. The collector stores numeric user, organization, and role ids only. It does not store email addresses, IP addresses, or raw URLs, and `analytics.user_daily_activity` has no foreign key to `auth.users`, so the rows remain after an account is deleted. Rows older than `STATISTICS_RETENTION_DAYS` (default 400) are deleted even when `STATISTICS_COLLECTOR_ENABLED=false`. Set that flag to `false` to stop collection. Request timing has no organization column: `performance.organizationId` and overview `requests.organizationId` are `null`, while `range.organizationId` still filters users, sign-ins, and adoption.
+
+A group counts toward adoption when it has at least `minStudents` enrollments (default 1) and it was created in the window or had an organization-log, backlog, or activity-backlog event in the window. The field definitions and example JSON live with the statistics screen notes, not in this file.
+
 ---
 
 **Browser ingest —** `POST /api/client-logs`

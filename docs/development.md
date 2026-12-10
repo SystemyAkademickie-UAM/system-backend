@@ -73,6 +73,8 @@ One-time network setup: see [installation.md](./installation.md#docker-compose-l
 | `SUPERADMIN_BOOTSTRAP_EMAIL` | First `super` account email when none exists (see [api.md](./api.md)) |
 | `SUPERADMIN_BOOTSTRAP_ORGANIZATION_ID` | Optional org id for bootstrap super |
 | `CORS_ORIGIN` | Comma-separated allowed `Origin` values (no trailing slash). Defaults include the public UI host and local Vite origins; see `.env.example`. |
+| `STATISTICS_COLLECTOR_ENABLED` | `true` / `false`. When `false`, new request timing and daily activity are not collected. The daily purge of old collector rows still runs. Default `true`. |
+| `STATISTICS_RETENTION_DAYS` | Days of collector rows to keep. Default `400`. |
 
 Interactive API explorer: [openapi.md](./openapi.md).
 

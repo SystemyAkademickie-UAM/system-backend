@@ -1,7 +1,10 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
+import { Injectable, NestMiddleware, Optional } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 import { SessionService } from '../../auth/session/session.service';
+import { RequestMetricsService } from '../metrics/request-metrics.service';
+import { shouldCollectRequest } from '../metrics/request-metrics-filter';
+import { resolveRequestRouteLabel } from '../metrics/request-route';
 import { LogStoreService } from './log-store.service';
 
 /**
@@ -12,6 +15,7 @@ export class HttpTrafficLoggerMiddleware implements NestMiddleware {
   constructor(
     private readonly logStore: LogStoreService,
     private readonly sessionService: SessionService,
+    @Optional() private readonly requestMetrics?: RequestMetricsService,
   ) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
@@ -23,6 +27,13 @@ export class HttpTrafficLoggerMiddleware implements NestMiddleware {
       return next();
     }
 
+    const collectMetrics = this.requestMetrics !== undefined && shouldCollectRequest(req.method, originalUrl);
+    if (collectMetrics) {
+      this.requestMetrics?.requestStarted(startTime);
+      res.once('close', () => {
+        this.requestMetrics?.requestFinished();
+      });
+    }
     res.on('finish', () => {
       void this.recordTrafficLine(req, res, startTime, originalUrl);
     });
@@ -49,6 +60,17 @@ export class HttpTrafficLoggerMiddleware implements NestMiddleware {
 
       const message = `[org:${orgTag}] ${req.method} ${sanitizedUrl} ${res.statusCode} ${durationMs}ms - user:${userTag} role:${roleTag} ip:${clientIp}`;
       this.logStore.appendLine(level, 'HTTP', message);
+      this.requestMetrics?.recordRequest({
+        method: req.method,
+        route: resolveRequestRouteLabel(req),
+        requestUrl: originalUrl,
+        statusCode: res.statusCode,
+        durationMs,
+        userId: subject ? subject.userId : null,
+        organizationId: subject?.organizationId ?? null,
+        role: subject?.activeRole ?? null,
+        at: startTime,
+      });
     } catch {
       // Logging must never interrupt response pipeline or crash the process
     }

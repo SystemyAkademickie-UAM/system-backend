@@ -30,6 +30,7 @@ describe('HttpTrafficLoggerMiddleware', () => {
           finishListeners.push(callback);
         }
       }),
+      once: jest.fn(),
     } as unknown as Response;
 
     const next: NextFunction = jest.fn();
@@ -130,5 +131,60 @@ describe('HttpTrafficLoggerMiddleware', () => {
       'HTTP',
       expect.stringContaining('404'),
     );
+  });
+
+  it('records the request in the collector and closes the in-flight count once', async () => {
+    const metrics = { requestStarted: jest.fn(), requestFinished: jest.fn(), recordRequest: jest.fn() };
+    const measured = new HttpTrafficLoggerMiddleware(
+      logStore as never,
+      sessionService as never,
+      metrics as never,
+    );
+    sessionService.resolveSubjectFromRequest.mockResolvedValue({
+      userId: 5,
+      activeRole: 'student',
+      organizationId: 2,
+    });
+    const context = createMockContext('/api/groups', 200);
+    const closeListeners: Array<() => void> = [];
+    (context.res.once as jest.Mock).mockImplementation((event: string, callback: () => void) => {
+      if (event === 'close') {
+        closeListeners.push(callback);
+      }
+    });
+
+    measured.use(context.req, context.res, context.next);
+    await context.triggerFinish();
+    closeListeners[0]?.();
+
+    expect(context.res.once).toHaveBeenCalledWith('close', expect.any(Function));
+    expect(metrics.requestStarted).toHaveBeenCalledTimes(1);
+    expect(metrics.recordRequest).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 5,
+      organizationId: 2,
+      role: 'student',
+      statusCode: 200,
+      requestUrl: '/api/groups',
+    }));
+    expect(metrics.requestFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count statistics traffic as in flight', async () => {
+    const metrics = { requestStarted: jest.fn(), requestFinished: jest.fn(), recordRequest: jest.fn() };
+    const measured = new HttpTrafficLoggerMiddleware(
+      logStore as never,
+      sessionService as never,
+      metrics as never,
+    );
+    const context = createMockContext('/api/admin/statistics/requirements?semester=2026Z', 200);
+
+    measured.use(context.req, context.res, context.next);
+    await context.triggerFinish();
+
+    expect(metrics.requestStarted).not.toHaveBeenCalled();
+    expect(context.res.once).not.toHaveBeenCalled();
+    expect(metrics.recordRequest).toHaveBeenCalledWith(expect.objectContaining({
+      requestUrl: '/api/admin/statistics/requirements?semester=2026Z',
+    }));
   });
 });

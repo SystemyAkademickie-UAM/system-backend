@@ -113,6 +113,13 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `GET /api/admin/backup/export` — super only: download a server-key backup
 - `POST /api/admin/backup/export` — super only: download a backup encrypted with the password in the JSON body
 - `POST /api/admin/backup/import` — super only: restore a `.enc` backup (`password` form field for a password file)
+- `GET /api/admin/statistics/requirements` — super only: availability, response time, and lecturer adoption for a semester or date window
+- `GET /api/admin/statistics/overview` — super only: totals, daily/weekly/monthly activity, sign-ins, gamification, storage, backup
+- `GET /api/admin/statistics/activity` — super only: one point per day for active people, sign-ins, and registrations
+- `GET /api/admin/statistics/performance` — super only: average response time, percentiles, and slowest route patterns
+- `GET /api/admin/statistics/teachers` — super only: lecturers and whether their groups count in the window
+- `GET /api/admin/statistics/organizations` — super only: organizations with accounts, groups, activity, and storage
+- `GET /api/admin/statistics/system` — super only: process, database, backup, logs, and the statistics collector
 - `GET /api/faq`, `GET /api/faq/:id` — public/user access to published FAQ entries (supports `?category=` and `?grouped=1`)
 - `GET /api/broadcasts/me`, `POST /api/broadcasts/:id/read` — authenticated: retrieve active announcements and acknowledge receipts
 - `GET /api/system/status`, `GET /api/system/maintenance` — public probe: operational status and maintenance mode check
