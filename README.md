@@ -51,7 +51,8 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `GET /api/groups/:id/post` — lecturer sees all posts; students see only published → `{ "status", "posts" }`
 - `PATCH /api/groups/:id/post/:postId` — lecturer: update post title/content/isPublished; setting `isPublished: true` auto-sets `publishedAt`
 - `DELETE /api/groups/:id/post/:postId` — lecturer: delete post
-- `GET /api/groups/:groupId/student-profile` — student group-scoped profile → `{ "studentAccountId", "groupId", "lives", "currency", ... }`; see [docs/api.md](./docs/api.md)
+- `GET /api/groups/:groupId/student-profile` — student group-scoped profile → `{ "studentAccountId", "groupId", "bio", "lives", "currency", ... }`; see [docs/api.md](./docs/api.md)
+- `PUT /api/groups/:groupId/student-profile/bio` / `PATCH /api/groups/:groupId/student-profile/bio` / `DELETE /api/groups/:groupId/student-profile/bio` — enrolled student: create, edit, or delete own group profile bio (`bio`: string 1–500 chars or `null`)
 - `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`); see [docs/api.md](./docs/api.md)
 - `POST /api/stages` — stage CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)
 - `POST /api/activities` — activity CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)

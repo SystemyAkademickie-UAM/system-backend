@@ -1,13 +1,20 @@
-import { Injectable } from '@nestjs/common';
-import { InjectDataSource } from '@nestjs/typeorm';
+import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
-import { DataSource } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 
-import { SessionService } from '../auth/session/session.service';
-import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
+import { SessionService, type SessionSubject } from '../auth/session/session.service';
+import { GROUP_RESPONSE_GROUP_ID_OFFSET, toInternalGroupId } from '../constants/group-api-constants';
 import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME, STUDENT_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
+import { EnrollmentEntity } from '../database/entities/enrollment.entity';
+import { GroupEntity } from '../database/entities/group.entity';
 import type { BadgeTierSummary } from '../gamification/badge-tier-summary.type';
 import { UserRolesService } from '../user-roles/user-roles-service';
+import type { UpsertStudentProfileBioDto } from './dto/upsert-student-profile-bio.dto';
+
+export type StudentProfileBioResponse = {
+  bio: string | null;
+};
 
 export type StudentProfileBadgeItem = {
   id: number;
@@ -42,6 +49,7 @@ export type StudentProfileResponseBody = {
   surname: string;
   avatarId: number;
   avatarUrl: string | null;
+  bio: string | null;
   rankId: number | null;
   rankName: string | null;
   currency: number;
@@ -68,6 +76,7 @@ type StudentProfileRow = {
   surname: string | null;
   avatarId: number | null;
   avatarUrl: string | null;
+  bio: string | null;
   currency: number | null;
   totalEarned: number | null;
   rankId: number | null;
@@ -108,11 +117,83 @@ type CompletedActivityRow = {
 
 @Injectable()
 export class StudentProfileService {
+  private readonly logger = new Logger(StudentProfileService.name);
+
   constructor(
     private readonly sessionService: SessionService,
     private readonly userRolesService: UserRolesService,
     @InjectDataSource()
-    private readonly dataSource: DataSource) {}
+    private readonly dataSource: DataSource,
+    @InjectRepository(EnrollmentEntity)
+    private readonly enrollmentRepository: Repository<EnrollmentEntity>,
+    @InjectRepository(GroupEntity)
+    private readonly groupRepository: Repository<GroupEntity>) {}
+
+  /**
+   * Creates, updates, or clears the authenticated student's own bio for the given group.
+   */
+  async upsertOwnBio(
+    req: Request,
+    publicGroupId: number,
+    dto: UpsertStudentProfileBioDto): Promise<StudentProfileBioResponse> {
+    const enrollment = await this.resolveOwnEnrollment(req, publicGroupId, dto.auth);
+    enrollment.bio = dto.bio;
+    const saved = await this.enrollmentRepository.save(enrollment);
+    this.logger.log(`Student enrollment id=${saved.id} updated profile bio (hasBio=${saved.bio !== null})`);
+    return { bio: saved.bio ?? null };
+  }
+
+  /**
+   * Deletes (clears to `null`) the authenticated student's own bio for the given group.
+   */
+  async deleteOwnBio(
+    req: Request,
+    publicGroupId: number,
+    auth?: string): Promise<StudentProfileBioResponse> {
+    const enrollment = await this.resolveOwnEnrollment(req, publicGroupId, auth);
+    if (enrollment.bio !== null) {
+      enrollment.bio = null;
+      await this.enrollmentRepository.save(enrollment);
+      this.logger.log(`Student enrollment id=${enrollment.id} cleared profile bio`);
+    }
+    return { bio: null };
+  }
+
+  private async resolveOwnEnrollment(
+    req: Request,
+    publicGroupId: number,
+    auth?: string): Promise<EnrollmentEntity> {
+    const subject = await this.sessionService.resolveSubjectFromRequest(req, auth);
+    if (!subject) {
+      throw new UnauthorizedException('Not authorized');
+    }
+    const internalGroupId = toInternalGroupId(publicGroupId);
+    const groupExists = await this.groupRepository.exist({ where: { id: internalGroupId } });
+    if (!groupExists) {
+      throw new NotFoundException(`Group with id ${internalGroupId} not found`);
+    }
+    const studentAccountId = await this.findStudentAccountId(subject);
+    if (studentAccountId === null) {
+      throw new ForbiddenException('Only enrolled students can edit their profile bio');
+    }
+    const enrollment = await this.enrollmentRepository.findOne({
+      where: { groupId: internalGroupId, studentAccountId },
+    });
+    if (!enrollment) {
+      throw new ForbiddenException('Student is not enrolled in this group');
+    }
+    return enrollment;
+  }
+
+  private findStudentAccountId(subject: SessionSubject): Promise<number | null> {
+    if (subject.organizationId != null) {
+      return this.userRolesService.findAccountIdForRoleInOrganization(
+        subject.userId,
+        subject.organizationId,
+        STUDENT_ROLE_NAME);
+    }
+    return this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+  }
 
   async getStudentProfile(
     req: Request,
@@ -195,6 +276,7 @@ export class StudentProfileService {
          u.surname                    AS "surname",
          u.avatar_id                  AS "avatarId",
          av.image_url                 AS "avatarUrl",
+         e.bio                        AS "bio",
          COALESCE(ss.currency, 0)     AS "currency",
          COALESCE(ss.total_earned, 0) AS "totalEarned",
          ss.rank_id                   AS "rankId",
@@ -328,6 +410,7 @@ export class StudentProfileService {
       surname: row.surname ?? '',
       avatarId: row.avatarId ?? 0,
       avatarUrl: row.avatarUrl,
+      bio: row.bio ?? null,
       rankId: row.rankId,
       rankName: row.rankName,
       currency: row.currency ?? 0,

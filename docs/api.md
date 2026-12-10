@@ -878,6 +878,7 @@ Retrieves student statistics (lives, currency, icons) scoped to a specific group
 | ----- | ---- | ----------- |
 | `studentAccountId` | integer | Caller's student account ID. |
 | `groupId` | integer | Public group ID requested. |
+| `bio` | string \| null | Student's optional bio text for this group (`gamification.enrollments.bio`, max 500 chars). |
 | `lives` | integer | Remaining lives in this group (`gamification.enrollments`). |
 | `currency` | string | Currency balance in this group (`gamification.enrollments`). |
 | `currencyIcon` | string | Group's currency icon (`education.groups`). |
@@ -898,6 +899,7 @@ Cookie: maq_auth=<token>
 {
   "studentAccountId": 42,
   "groupId": 100137,
+  "bio": "Pasjonat algorytmów i gier RPG.",
   "lives": 3,
   "currency": "100",
   "currencyIcon": "coin",
@@ -933,6 +935,35 @@ Cookie: maq_auth=<token>
 ```
 
 `completedActivities[].stageId` / `stageName` come from `education.activities.stage_id` → `education.stages`. `stageName` is null only if the stage row is missing.
+
+### Create, edit, or clear own student profile bio
+
+**Endpoints:**
+- `PUT /api/groups/:groupId/student-profile/bio` — creates or replaces the authenticated student's bio in this group.
+- `PATCH /api/groups/:groupId/student-profile/bio` — updates (or clears via `null` / empty string) the authenticated student's bio in this group.
+
+**Authorization:** Authenticated student enrolled in `:groupId` (`maq_session` / `maq_auth` cookie, `Authorization: Bearer`, or body `auth`). The target enrollment is always resolved from the caller's session — callers cannot edit another student's bio.
+
+**Request body (JSON):**
+
+| Field | Type | Rules | Description |
+| ----- | ---- | ----- | ----------- |
+| `bio` | string \| null | required (`undefined` rejected), trimmed, max 500 chars, no ASCII control chars (except `\n` and `\t`) | Bio text displayed on the student's group profile. Empty/whitespace-only strings and `null` clear the bio. |
+| `auth` | string (optional) | — | Optional legacy soft auth token. |
+
+**Response:** `200 OK` — `{ "bio": "Pasjonat algorytmów i gier RPG." }` (or `{ "bio": null }` when cleared).
+
+**Errors:** `400 Bad Request` (invalid/missing `bio`, >500 chars, control chars), `401 Unauthorized` (missing/invalid session), `403 Forbidden` (not a student or not enrolled in `:groupId`), `404 Not Found` (group does not exist).
+
+### Delete own student profile bio
+
+**Endpoint:** `DELETE /api/groups/:groupId/student-profile/bio`
+
+**Authorization:** Authenticated student enrolled in `:groupId` (same ownership checks as `PUT`/`PATCH`).
+
+**Response:** `200 OK` — `{ "bio": null }` (idempotent when bio is already empty).
+
+**Errors:** `401 Unauthorized`, `403 Forbidden`, `404 Not Found`.
 
 ---
 
@@ -1397,6 +1428,7 @@ Retrieves a list of all enrolled students with their profile data, currency, tot
     "email": "jan@example.com",
     "avatarId": 1,
     "avatarUrl": null,
+    "bio": "Pasjonat algorytmów i gier RPG.",
     "rankId": 5,
     "currency": 100,
     "totalEarned": 500,

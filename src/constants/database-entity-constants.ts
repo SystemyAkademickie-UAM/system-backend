@@ -64,6 +64,9 @@ export const GAMIFICATION_BADGE_TIER_COLOR_MAX_LENGTH = 7;
 /** Max length for `gamification.badge_tiers.default_key`. */
 export const GAMIFICATION_BADGE_TIER_DEFAULT_KEY_MAX_LENGTH = 20;
 
+/** Max length for `gamification.enrollments.bio`. */
+export const GAMIFICATION_ENROLLMENT_BIO_MAX_LENGTH = 500;
+
 /** Max length for `gamification.item_categories.name`. */
 export const GAMIFICATION_ITEM_CATEGORY_NAME_MAX_LENGTH = 100;
 
