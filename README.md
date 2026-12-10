@@ -59,8 +59,10 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `PATCH /api/groups/:groupId/activities/:activityId/completions` — lecturer: bulk set activity completions (transactional currency adjust)
 - `GET /api/groups/:groupId/students/:accountId/progress` — lecturer: progress tree with `isCompleted` flags
 - `POST /api/groups/:groupId/students/:accountId/activities/:activityId/toggle` — lecturer: toggle single activity completion
-- `GET /api/groups/:groupId/badges` — list group badges (`isSecret`, `isRevealed`; unearned secret badge details are masked to `null` for non-owners while keeping `rarity` visible)
-- `POST /api/groups/:groupId/badges` / `PATCH /api/groups/:groupId/badges/:badgeId` — lecturer: create/update badge definition (supports `isSecret` secret-badge flag)
+- `GET /api/groups/:groupId/badges` — list group badges (`tierId`, `tier`, `isSecret`, `isRevealed`; unearned secret badge details are masked to `null` for non-owners while keeping `rarity`, `tierId`, and `tier` visible)
+- `POST /api/groups/:groupId/badges` / `PATCH /api/groups/:groupId/badges/:badgeId` — lecturer: create/update badge definition (supports `tierId`, legacy `rarity`, and `isSecret` secret-badge flag)
+- `GET /api/groups/:groupId/badge-tiers` — list per-group badge tiers ordered by `displayOrder ASC, id ASC` (group owner or enrolled student; auto-seeds 4 defaults)
+- `POST /api/groups/:groupId/badge-tiers` / `PATCH /api/groups/:groupId/badge-tiers/reorder` / `PATCH /api/groups/:groupId/badge-tiers/:tierId` / `DELETE /api/groups/:groupId/badge-tiers/:tierId` — lecturer: manage custom & default badge tiers (`name`, `#RRGGBB` `color`, `displayOrder`, optional `replacementTierId` on delete)
 - `GET /api/groups/:groupId/students/:accountId/badges` — list group badges with `isEarned`, `isSecret`, `isRevealed` (secret badges masked per viewer)
 - `POST /api/groups/:groupId/students/:accountId/badges/:badgeId/toggle` — lecturer: grant/revoke badge (revoke does not reduce `totalEarned`)
 - `DELETE /api/groups/:groupId/badges/:badgeId` — lecturer: delete badge + revoke from students (`revokedFromStudents`)

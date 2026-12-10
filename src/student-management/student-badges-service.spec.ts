@@ -9,6 +9,7 @@ import { BacklogService } from '../backlog/backlog-service';
 import { ORGANIZATION_LOG_KIND_BADGE_REVOKED } from '../constants/organization-log-constants';
 import { STUDENT_ROLE_NAME } from '../constants/role-name-constants';
 import { BadgeEntity } from '../database/entities/badge.entity';
+import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { RanksService } from '../gamification/ranks-service';
@@ -26,6 +27,18 @@ const OTHER_ENROLLMENT_ID = 20;
 const SECRET_BADGE_ID = 2;
 const DRAFT_SECRET_BADGE_ID = 3;
 
+function buildTier(overrides: Partial<BadgeTierEntity> = {}): BadgeTierEntity {
+  return Object.assign(new BadgeTierEntity(), {
+    id: 11,
+    groupId: GROUP_ID,
+    name: 'Zwykła',
+    color: '#00eeff',
+    displayOrder: 0,
+    defaultKey: 'common',
+    ...overrides,
+  });
+}
+
 function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
   return Object.assign(new BadgeEntity(), {
     id: 1,
@@ -36,6 +49,8 @@ function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
     storyDescription: null,
     rewardAmount: 10,
     rarity: 'common',
+    tierId: 11,
+    tier: buildTier(),
     isPublished: true,
     publishedAt: null,
     globalDiscountType: null,
@@ -60,6 +75,8 @@ describe('StudentBadgesService.getStudentBadges', () => {
     name: 'Ukryty mistrz',
     icon: '🦉',
     rarity: 'epic',
+    tierId: 14,
+    tier: buildTier({ id: 14, name: 'Epicka', color: '#e486db', displayOrder: 3, defaultKey: 'epic' }),
     rewardAmount: 99,
     isSecret: true,
   });
@@ -147,7 +164,11 @@ describe('StudentBadgesService.getStudentBadges', () => {
   it('reveals all badges including unpublished drafts to the group owner', async () => {
     groupAuthorizationService.isLecturerOwner.mockResolvedValue(true);
     const actual = await service.getStudentBadges(mockRequest, GROUP_ID, VIEWER_ACCOUNT_ID);
-    expect(badgeRepository.find).toHaveBeenCalledWith({ where: { groupId: GROUP_ID }, order: { id: 'ASC' } });
+    expect(badgeRepository.find).toHaveBeenCalledWith({
+      where: { groupId: GROUP_ID },
+      relations: { tier: true },
+      order: { id: 'ASC' },
+    });
     expect(actual.badges.map((badge) => badge.id)).toEqual([1, SECRET_BADGE_ID, DRAFT_SECRET_BADGE_ID]);
     expect(findSecretItem(actual.badges)).toMatchObject({
       name: 'Ukryty mistrz',
@@ -163,6 +184,7 @@ describe('StudentBadgesService.getStudentBadges', () => {
     const actual = await service.getStudentBadges(mockRequest, GROUP_ID, VIEWER_ACCOUNT_ID);
     expect(badgeRepository.find).toHaveBeenCalledWith({
       where: { groupId: GROUP_ID, isPublished: true },
+      relations: { tier: true },
       order: { id: 'ASC' },
     });
     expect(actual.badges.some((badge) => badge.id === DRAFT_SECRET_BADGE_ID)).toBe(false);
@@ -172,6 +194,8 @@ describe('StudentBadgesService.getStudentBadges', () => {
       name: null,
       icon: null,
       rarity: 'epic',
+      tierId: 14,
+      tier: { id: 14, name: 'Epicka', color: '#e486db', displayOrder: 3 },
       educationalDescription: null,
       storyDescription: null,
       rewardAmount: null,
@@ -199,6 +223,8 @@ describe('StudentBadgesService.getStudentBadges', () => {
       name: null,
       icon: null,
       rarity: 'epic',
+      tierId: 14,
+      tier: { id: 14, name: 'Epicka', color: '#e486db', displayOrder: 3 },
       rewardAmount: null,
       isSecret: true,
       isRevealed: false,

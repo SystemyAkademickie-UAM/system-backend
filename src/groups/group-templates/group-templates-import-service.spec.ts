@@ -219,4 +219,67 @@ describe('GroupTemplatesImportService', () => {
     expect(badgeSaveCalls[0][1]).toMatchObject({ name: 'Regular Legacy Badge', isSecret: false });
     expect(badgeSaveCalls[1][1]).toMatchObject({ name: 'Secret Badge', isSecret: true });
   });
+
+  it('should recreate custom badgeTiers from template and remap badge tierId', async () => {
+    mockManager.findOne.mockResolvedValue({
+      id: 1,
+      isPublic: true,
+      creatorAccountId: 1,
+      data: {
+        group: { name: 'Base', subjectName: 'Subj' },
+        badgeTiers: [
+          { id: 70, groupId: 1, name: 'Lśniąca', color: '#ffd700', displayOrder: 0, defaultKey: null },
+          { id: 71, groupId: 1, name: 'Pospolita', color: '#22c55e', displayOrder: 1, defaultKey: 'common' },
+        ],
+        badges: [
+          { id: 100, name: 'Shiny Badge', rarity: 'common', tierId: 70 },
+          { id: 101, name: 'Common Badge', rarity: 'common', tierId: 71 },
+        ],
+      },
+    });
+    let nextTierId = 500;
+    mockManager.create.mockImplementation((entityClass: { name: string }, dto: Record<string, unknown>) => {
+      if (entityClass.name === 'BadgeTierEntity') {
+        nextTierId += 1;
+        return { ...dto, id: nextTierId };
+      }
+      return { ...dto, id: 1000 };
+    });
+    await service.createGroupFromTemplate(1, 1, 'Custom Tiers Group');
+    const tierSaveCalls = (mockManager.save.mock.calls as Array<[Function, Record<string, unknown>]>).filter(
+      (call) => call[0].name === 'BadgeTierEntity');
+    const badgeSaveCalls = (mockManager.save.mock.calls as Array<[Function, Record<string, unknown>]>).filter(
+      (call) => call[0].name === 'BadgeEntity');
+    expect(tierSaveCalls).toHaveLength(2);
+    expect(tierSaveCalls[0][1]).toMatchObject({ name: 'Lśniąca', color: '#ffd700', displayOrder: 0 });
+    expect(badgeSaveCalls[0][1]).toMatchObject({ name: 'Shiny Badge', tierId: 501 });
+    expect(badgeSaveCalls[1][1]).toMatchObject({ name: 'Common Badge', tierId: 502 });
+  });
+
+  it('should seed default badge tiers and map legacy badge rarities when template has no badgeTiers', async () => {
+    mockManager.findOne.mockResolvedValue({
+      id: 1,
+      isPublic: true,
+      creatorAccountId: 1,
+      data: {
+        group: { name: 'Legacy', subjectName: 'Subj' },
+        badges: [{ id: 100, name: 'Epic Legacy', rarity: 'epic' }],
+      },
+    });
+    let nextTierId = 800;
+    mockManager.create.mockImplementation((entityClass: { name: string }, dto: Record<string, unknown>) => {
+      if (entityClass.name === 'BadgeTierEntity') {
+        nextTierId += 1;
+        return { ...dto, id: nextTierId };
+      }
+      return { ...dto, id: 1000 };
+    });
+    await service.createGroupFromTemplate(1, 1, 'Legacy Group');
+    const tierSaveCalls = (mockManager.save.mock.calls as Array<[Function, Record<string, unknown>]>).filter(
+      (call) => call[0].name === 'BadgeTierEntity');
+    const badgeSaveCalls = (mockManager.save.mock.calls as Array<[Function, Record<string, unknown>]>).filter(
+      (call) => call[0].name === 'BadgeEntity');
+    expect(tierSaveCalls).toHaveLength(4);
+    expect(badgeSaveCalls[0][1]).toMatchObject({ name: 'Epic Legacy', rarity: 'epic', tierId: 804 });
+  });
 });

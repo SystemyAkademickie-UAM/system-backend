@@ -1,20 +1,30 @@
-import { Body, Controller, Delete, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req, Get, Query } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, Controller, Delete, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req, Get, Query } from '@nestjs/common';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { toInternalGroupId } from '../constants/group-api-constants';
 import { InventoryHistoryItemDto } from '../gamification/dto/inventory-history.dto';
 
 import { CreateBadgeDto } from '../gamification/dto/create-badge.dto';
+import { CreateBadgeTierDto } from '../gamification/dto/create-badge-tier.dto';
 import { CreateItemCategoryDto } from '../gamification/dto/create-item-category.dto';
 import { CreateShopItemDto } from '../gamification/dto/create-shop-item.dto';
 import { CreateShopItemFromTemplateDto } from '../gamification/dto/create-shop-item-from-template.dto';
+import { DeleteBadgeTierDto } from '../gamification/dto/delete-badge-tier.dto';
+import { ReorderBadgeTiersDto } from '../gamification/dto/reorder-badge-tiers.dto';
 import { UpdateBadgeDto } from '../gamification/dto/update-badge.dto';
+import { UpdateBadgeTierDto } from '../gamification/dto/update-badge-tier.dto';
 import { UpdateItemCategoryDto } from '../gamification/dto/update-item-category.dto';
 import { UpdateShopItemDto } from '../gamification/dto/update-shop-item.dto';
 import { CreateRankDto } from '../gamification/dto/create-rank.dto';
 import { UpdateRankDto } from '../gamification/dto/update-rank.dto';
+import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { BadgesService } from '../gamification/badges-service';
+import {
+  type BadgeTierListItem,
+  BadgeTiersService,
+  type DeleteBadgeTierResponse,
+} from '../gamification/badge-tiers-service';
 import { ItemCategoriesService } from '../gamification/item-categories-service';
 import { ShopItemsService } from '../gamification/shop-items-service';
 import { ShopStudentService } from '../gamification/shop-student-service';
@@ -43,6 +53,7 @@ export class GroupsController {
     private readonly groupsService: GroupsService,
     private readonly groupsEnrollmentService: GroupsEnrollmentService,
     private readonly badgesService: BadgesService,
+    private readonly badgeTiersService: BadgeTiersService,
     private readonly itemCategoriesService: ItemCategoriesService,
     private readonly shopItemsService: ShopItemsService,
     private readonly shopStudentService: ShopStudentService,
@@ -384,6 +395,103 @@ export class GroupsController {
     @Req() req: Request,
     @Body() body: { auth?: string }) {
     return this.badgesService.deleteBadge(req, toInternalGroupId(publicGroupId), badgeId, body?.auth);
+  }
+
+  // ========================================
+  // BADGE TIERS CRUD
+  // ========================================
+
+  /**
+   * Returns all badge tiers for the given course group ordered by `displayOrder ASC, id ASC`.
+   * GET /groups/:groupId/badge-tiers
+   */
+  @Get(':groupId/badge-tiers')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get all badge tiers for the given course group' })
+  getBadgeTiers(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Req() req: Request): Promise<BadgeTierListItem[]> {
+    return this.badgeTiersService.getTiersForGroup(req, toInternalGroupId(publicGroupId));
+  }
+
+  /**
+   * Creates a custom badge tier for the given course group.
+   * POST /groups/:groupId/badge-tiers
+   */
+  @Post(':groupId/badge-tiers')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a custom badge tier for the given course group' })
+  createBadgeTier(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Req() req: Request,
+    @Body() dto: CreateBadgeTierDto): Promise<BadgeTierEntity> {
+    return this.badgeTiersService.createTier(req, toInternalGroupId(publicGroupId), dto);
+  }
+
+  /**
+   * Atomically updates display order for badge tiers in a course group.
+   * Declared before `:tierId` so `reorder` is never parsed as a tier id.
+   * PATCH /groups/:groupId/badge-tiers/reorder
+   */
+  @Patch(':groupId/badge-tiers/reorder')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reorder badge tiers for the given course group' })
+  reorderBadgeTiers(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Req() req: Request,
+    @Body() dto: ReorderBadgeTiersDto): Promise<BadgeTierEntity[]> {
+    return this.badgeTiersService.reorderTiers(req, toInternalGroupId(publicGroupId), dto);
+  }
+
+  /**
+   * Updates a badge tier (name, color, or displayOrder). Works for both default and custom tiers.
+   * PATCH /groups/:groupId/badge-tiers/:tierId
+   */
+  @Patch(':groupId/badge-tiers/:tierId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update a badge tier' })
+  updateBadgeTier(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Param('tierId', ParseIntPipe) tierId: number,
+    @Req() req: Request,
+    @Body() dto: UpdateBadgeTierDto): Promise<BadgeTierEntity> {
+    return this.badgeTiersService.updateTier(req, toInternalGroupId(publicGroupId), tierId, dto);
+  }
+
+  /**
+   * Deletes a badge tier. When badges reference it, `replacementTierId` (query or body)
+   * atomically reassigns them before deletion; otherwise returns 409 Conflict.
+   * DELETE /groups/:groupId/badge-tiers/:tierId
+   */
+  @Delete(':groupId/badge-tiers/:tierId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a badge tier (with optional badge reassignment)' })
+  @ApiQuery({ name: 'replacementTierId', required: false, type: Number })
+  deleteBadgeTier(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Param('tierId', ParseIntPipe) tierId: number,
+    @Req() req: Request,
+    @Query('replacementTierId') replacementTierIdQuery?: string,
+    @Body() body?: DeleteBadgeTierDto): Promise<DeleteBadgeTierResponse> {
+    const replacementTierId = this.resolveReplacementTierId(replacementTierIdQuery, body?.replacementTierId);
+    return this.badgeTiersService.deleteTier(req, toInternalGroupId(publicGroupId), tierId, {
+      replacementTierId,
+      auth: body?.auth,
+    });
+  }
+
+  private resolveReplacementTierId(queryValue?: string, bodyValue?: number): number | undefined {
+    if (queryValue === undefined || queryValue === '') {
+      return bodyValue;
+    }
+    if (!/^[1-9]\d*$/.test(queryValue)) {
+      throw new BadRequestException('replacementTierId must be a positive integer');
+    }
+    const parsedQuery = Number.parseInt(queryValue, 10);
+    if (bodyValue !== undefined && bodyValue !== parsedQuery) {
+      throw new BadRequestException('replacementTierId in query and body must match');
+    }
+    return parsedQuery;
   }
 
   // ========================================

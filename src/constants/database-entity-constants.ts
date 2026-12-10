@@ -55,6 +55,15 @@ export const EDUCATION_GROUP_VARCHAR_MAX_LENGTH = 255;
 /** Max length for `gamification.badges.name` / `gamification.ranks.name`. */
 export const GAMIFICATION_BADGE_NAME_MAX_LENGTH = 100;
 
+/** Max length for `gamification.badge_tiers.name`. */
+export const GAMIFICATION_BADGE_TIER_NAME_MAX_LENGTH = 100;
+
+/** Exact length for `#RRGGBB` hex colors in `gamification.badge_tiers.color`. */
+export const GAMIFICATION_BADGE_TIER_COLOR_MAX_LENGTH = 7;
+
+/** Max length for `gamification.badge_tiers.default_key`. */
+export const GAMIFICATION_BADGE_TIER_DEFAULT_KEY_MAX_LENGTH = 20;
+
 /** Max length for `gamification.item_categories.name`. */
 export const GAMIFICATION_ITEM_CATEGORY_NAME_MAX_LENGTH = 100;
 

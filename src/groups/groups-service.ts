@@ -23,6 +23,7 @@ import { OrganizationLogService } from '../organization-log/organization-log.ser
 import { AccountEntity } from '../database/entities/account.entity';
 import { AvatarEntity } from '../database/entities/avatar.entity';
 import { BadgeEntity } from '../database/entities/badge.entity';
+import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { EnrollmentCodeEntity } from '../database/entities/enrollment-code.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -40,6 +41,7 @@ import { UpdateLivesConfigDto } from './dto/update-lives-config.dto';
 import { UpdateShopStatusDto } from './dto/update-shop-status.dto';
 import { EnrollmentCodesService } from './enrollment-codes-service';
 import { ShopItemsService } from '../gamification/shop-items-service';
+import { BadgeTiersService } from '../gamification/badge-tiers-service';
 import { BacklogService } from '../backlog/backlog-service';
 import { formatLecturerDisplay as buildLecturerDisplayLabel } from '../utils/lecturer-display.util';
 
@@ -148,7 +150,8 @@ export class GroupsService {
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     @InjectRepository(StudentStatsEntity)
     private readonly studentStatsRepository: Repository<StudentStatsEntity>,
-    @Optional() private readonly organizationLogService?: OrganizationLogService) { }
+    @Optional() private readonly organizationLogService?: OrganizationLogService,
+    @Optional() private readonly badgeTiersService?: BadgeTiersService) { }
 
   async assertLecturerOwnsGroupAndGetAccountId(
     userId: number,
@@ -324,6 +327,7 @@ export class GroupsService {
       const saved = await this.groupRepository.manager.transaction(async (manager) => {
         const savedGroup = await manager.save(entity);
         await this.shopItemsService.ensureDefaultExtraLifeItem(savedGroup.id, manager);
+        await this.badgeTiersService?.seedDefaultTiersForGroup(savedGroup.id, manager);
 
         if (Array.isArray(body.group.studentAccountIds) && body.group.studentAccountIds.length > 0) {
           for (const sAccountId of body.group.studentAccountIds) {
@@ -1020,6 +1024,7 @@ export class GroupsService {
       // 8. Categories, badges, ranks
       await manager.delete(ItemCategoryEntity, { groupId: internalGroupId });
       await manager.delete(BadgeEntity, { groupId: internalGroupId });
+      await manager.delete(BadgeTierEntity, { groupId: internalGroupId });
       await manager.delete(RankEntity, { groupId: internalGroupId });
       // 9. Group itself
       await manager.delete(GroupEntity, { id: internalGroupId });

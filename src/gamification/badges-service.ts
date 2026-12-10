@@ -5,7 +5,7 @@ import { DataSource, Repository } from 'typeorm';
 
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { STUDENT_ROLE_NAME } from '../constants/role-name-constants';
-import { BadgeEntity, BadgeRarity } from '../database/entities/badge.entity';
+import { BadgeEntity } from '../database/entities/badge.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -13,12 +13,14 @@ import { UserRolesService } from '../user-roles/user-roles-service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import type { BacklogPayload } from '../backlog/backlog-payload';
 import { BacklogService } from '../backlog/backlog-service';
+import { BadgeTiersService } from './badge-tiers-service';
+import { toBadgeTierSummary } from './badge-tier-summary.type';
 import { RanksService } from './ranks-service';
 import { applyBadgeRevokeDelta } from '../student-management/student-stats-reward.helper';
 import { CreateBadgeDto } from './dto/create-badge.dto';
 import { UpdateBadgeDto } from './dto/update-badge.dto';
 import { toVisibleBadge } from './to-visible-badge';
-import type { VisibleBadge } from './visible-badge.type';
+import type { BadgeWithTier, VisibleBadge } from './visible-badge.type';
 
 export type DeleteBadgeResponse = {
   deleted: boolean;
@@ -46,7 +48,8 @@ export class BadgesService {
     private readonly groupRepository: Repository<GroupEntity>,
     @InjectRepository(EnrollmentEntity)
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
-    private readonly groupAuthorizationService: GroupAuthorizationService) {}
+    private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly badgeTiersService: BadgeTiersService) {}
 
   /**
    * Lists badges of a group. Group owners see every badge with full details;
@@ -64,12 +67,17 @@ export class BadgesService {
       groupId,
       subject.organizationId);
     if (isOwner) {
-      const allBadges = await this.badgeRepository.find({ where: { groupId }, order: { id: 'ASC' } });
+      const allBadges = await this.badgeRepository.find({
+        where: { groupId },
+        relations: { tier: true },
+        order: { id: 'ASC' },
+      });
       return allBadges.map((badge) => toVisibleBadge({ badge, canSeeSecret: true }));
     }
     const enrollment = await this.assertEnrolledStudent(subject, groupId);
     const publishedBadges = await this.badgeRepository.find({
       where: { groupId, isPublished: true },
+      relations: { tier: true },
       order: { id: 'ASC' },
     });
     const earnedBadgeIds = publishedBadges.some((badge) => badge.isSecret)
@@ -78,9 +86,9 @@ export class BadgesService {
     return publishedBadges.map((badge) => toVisibleBadge({ badge, canSeeSecret: earnedBadgeIds.has(badge.id) }));
   }
 
-  async updateBadge(req: Request, groupId: number, badgeId: number, dto: UpdateBadgeDto): Promise<BadgeEntity> {
+  async updateBadge(req: Request, groupId: number, badgeId: number, dto: UpdateBadgeDto): Promise<BadgeWithTier> {
     await this.groupAuthorizationService.assertLecturerOwnsGroupFromRequest(req, groupId, dto.auth);
-    const badge = await this.badgeRepository.findOne({ where: { id: badgeId, groupId } });
+    const badge = await this.badgeRepository.findOne({ where: { id: badgeId, groupId }, relations: { tier: true } });
     if (!badge) {
       throw new NotFoundException(`Badge with id ${badgeId} not found in group ${groupId}`);
     }
@@ -90,7 +98,7 @@ export class BadgesService {
     if (dto.educationalDescription !== undefined) badge.educationalDescription = dto.educationalDescription;
     if (dto.storyDescription !== undefined) badge.storyDescription = dto.storyDescription;
     if (dto.rewardAmount !== undefined) badge.rewardAmount = dto.rewardAmount;
-    if (dto.rarity !== undefined) badge.rarity = dto.rarity;
+    await this.applyTierUpdateToBadge(groupId, badge, dto);
     if (dto.globalDiscountType !== undefined) badge.globalDiscountType = dto.globalDiscountType;
     if (dto.globalDiscountValue !== undefined) badge.globalDiscountValue = dto.globalDiscountValue;
     if (dto.isSecret !== undefined) badge.isSecret = dto.isSecret;
@@ -103,7 +111,7 @@ export class BadgesService {
       await this.backlogService.notifyEnrolledStudents(groupId, 'BADGE_ADDED', this.buildBadgeAddedPayload(saved));
     }
     this.logger.log(`Badge "${saved.name}" (id=${saved.id}) updated in group ${groupId}`);
-    return saved;
+    return { ...saved, tier: toBadgeTierSummary(badge.tier) };
   }
 
   /**
@@ -152,9 +160,13 @@ export class BadgesService {
     }
   }
 
-  async createBadge(req: Request, groupId: number, dto: CreateBadgeDto): Promise<BadgeEntity> {
+  async createBadge(req: Request, groupId: number, dto: CreateBadgeDto): Promise<BadgeWithTier> {
     await this.groupAuthorizationService.assertLecturerOwnsGroupFromRequest(req, groupId, dto.auth);
     await this.assertGroupExists(groupId);
+    const resolvedTier = await this.badgeTiersService.resolveTierForBadge(groupId, {
+      tierId: dto.tierId,
+      rarity: dto.rarity,
+    });
     const isPublished = dto.isPublished ?? false;
     const entity = this.badgeRepository.create({
       groupId,
@@ -163,7 +175,8 @@ export class BadgesService {
       educationalDescription: dto.educationalDescription ?? '',
       storyDescription: dto.storyDescription ?? null,
       rewardAmount: dto.rewardAmount ?? 0,
-      rarity: dto.rarity ?? BadgeRarity.COMMON,
+      rarity: resolvedTier.rarity,
+      tierId: resolvedTier.tier?.id ?? null,
       globalDiscountType: dto.globalDiscountType ?? null,
       globalDiscountValue: dto.globalDiscountValue ?? 0,
       isPublished,
@@ -175,7 +188,28 @@ export class BadgesService {
       await this.backlogService.notifyEnrolledStudents(groupId, 'BADGE_ADDED', this.buildBadgeAddedPayload(saved));
     }
     this.logger.log(`Badge "${saved.name}" (id=${saved.id}, secret=${saved.isSecret}) created for group ${groupId}`);
-    return saved;
+    return { ...saved, tier: toBadgeTierSummary(resolvedTier.tier) };
+  }
+
+  private async applyTierUpdateToBadge(groupId: number, badge: BadgeEntity, dto: UpdateBadgeDto): Promise<void> {
+    if (dto.tierId !== undefined) {
+      const resolved = await this.badgeTiersService.resolveTierForBadge(groupId, {
+        tierId: dto.tierId,
+        rarity: dto.rarity,
+      });
+      badge.tierId = resolved.tier?.id ?? null;
+      badge.tier = resolved.tier;
+      badge.rarity = resolved.tier?.defaultKey ?? dto.rarity ?? badge.rarity;
+      return;
+    }
+    if (dto.rarity !== undefined) {
+      const resolved = await this.badgeTiersService.resolveTierForBadge(groupId, { rarity: dto.rarity });
+      badge.rarity = dto.rarity;
+      if (resolved.tier && resolved.tier.defaultKey === dto.rarity) {
+        badge.tierId = resolved.tier.id;
+        badge.tier = resolved.tier;
+      }
+    }
   }
 
   /**

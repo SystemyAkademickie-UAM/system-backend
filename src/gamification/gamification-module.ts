@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
 import { BadgeEntity } from '../database/entities/badge.entity';
+import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -19,6 +20,7 @@ import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { GroupAuthorizationModule } from '../groups/group-authorization.module';
 import { BadgesService } from './badges-service';
+import { BadgeTiersService } from './badge-tiers-service';
 import { ItemCategoriesService } from './item-categories-service';
 import { RanksService } from './ranks-service';
 import { ShopItemsService } from './shop-items-service';
@@ -37,6 +39,7 @@ import { ShopTemplatesController } from './shop-templates-controller';
   imports: [
     TypeOrmModule.forFeature([
       BadgeEntity,
+      BadgeTierEntity,
       EarnedBadgeEntity,
       RankEntity,
       GroupEntity,
@@ -58,7 +61,7 @@ import { ShopTemplatesController } from './shop-templates-controller';
     BacklogModule,
   ],
   controllers: [IconsController, ShopTemplatesController],
-  providers: [BadgesService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService],
-  exports: [BadgesService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService],
+  providers: [BadgesService, BadgeTiersService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService],
+  exports: [BadgesService, BadgeTiersService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService],
 })
 export class GamificationModule {}
