@@ -37,6 +37,12 @@ export class UpdateBadgeDto {
   @IsEnum(BadgeRarity)
   rarity?: BadgeRarity;
 
+  /** Target per-group badge tier id (`gamification.badge_tiers.id`). */
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  tierId?: number;
+
   /** Toggle badge visibility. When set to `true`, `publishedAt` is auto-set. */
   @IsOptional()
   @IsBoolean()

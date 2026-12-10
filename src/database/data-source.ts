@@ -6,6 +6,7 @@ import { AccountEntity } from './entities/account.entity';
 import { AuthTokenEntity } from './entities/auth-token.entity';
 import { AvatarEntity } from './entities/avatar.entity';
 import { BadgeEntity } from './entities/badge.entity';
+import { BadgeTierEntity } from './entities/badge-tier.entity';
 import { DriveEntity } from './entities/drive.entity';
 import { EnrollmentEntity } from './entities/enrollment.entity';
 import { GroupEntity } from './entities/group.entity';
@@ -58,6 +59,7 @@ export default new DataSource({
     EnrollmentEntity,
     DriveEntity,
     BadgeEntity,
+    BadgeTierEntity,
     RankEntity,
     ShopListingBadgePromotionEntity,
     ShopListingRankPromotionEntity,

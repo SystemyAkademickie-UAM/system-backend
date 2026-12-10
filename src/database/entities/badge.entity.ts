@@ -1,10 +1,11 @@
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 
 import {
   GAMIFICATION_BADGE_NAME_MAX_LENGTH,
   GAMIFICATION_ICON_MAX_LENGTH,
 } from '../../constants/database-entity-constants';
 import { GAMIFICATION_SCHEMA } from '../../constants/database-schema-constants';
+import { BadgeTierEntity } from './badge-tier.entity';
 
 /**
  * Badge definition for a course group (`gamification.badges`).
@@ -35,6 +36,14 @@ export class BadgeEntity {
 
   @Column({ name: 'rarity', type: 'varchar', length: 20, default: 'common' })
   rarity: string;
+
+  /** FK to `gamification.badge_tiers.id`. */
+  @Column({ name: 'tier_id', type: 'integer', nullable: true })
+  tierId: number | null;
+
+  @ManyToOne(() => BadgeTierEntity, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'tier_id' })
+  tier?: BadgeTierEntity | null;
 
   /** Whether the badge is visible to students. */
   @Column({ name: 'is_published', type: 'boolean', default: false })

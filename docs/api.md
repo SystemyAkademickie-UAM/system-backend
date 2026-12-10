@@ -884,7 +884,7 @@ Retrieves student statistics (lives, currency, icons) scoped to a specific group
 | `currencyIcon` | string | Group's currency icon (`education.groups`). |
 | `livesIcon` | string | Group's life icon (`education.groups`). |
 | `shopOpen` | boolean | Indicates whether the group's shop is currently open. |
-| `earnedBadges` | array | Earned badges for the profile; each item includes `id`, `name`, `icon`, `rarity`, `storyDescription`, `educationalDescription`, `rewardAmount`, and `isSecret` (boolean; details are shown because the student earned them). |
+| `earnedBadges` | array | Earned badges for the profile; each item includes `id`, `name`, `icon`, `rarity`, `tierId`, `tier` (`{ id, name, color, displayOrder } \| null`), `storyDescription`, `educationalDescription`, `rewardAmount`, and `isSecret` (boolean; details are shown because the student earned them). |
 
 **Example**
 
@@ -911,6 +911,8 @@ Cookie: maq_auth=<token>
       "name": "Ukryty mistrz",
       "icon": "🦉",
       "rarity": "epic",
+      "tierId": 4,
+      "tier": { "id": 4, "name": "Epicka", "color": "#e486db", "displayOrder": 3 },
       "storyDescription": "Tajemnica odkryta.",
       "educationalDescription": "Za wykonanie zadania bonusowego.",
       "rewardAmount": 50,
@@ -1276,14 +1278,16 @@ Creates a badge definition in `gamification.badges` for a course group.
 | `educationalDescription` | string | required | Educational text. |
 | `storyDescription` | string (optional) | — | Narrative text. |
 | `rewardAmount` | integer (optional) | ≥ 0 | Reward points (default `0`). |
+| `tierId` | integer (optional) | ≥ 1 | Target per-group badge tier id (`gamification.badge_tiers.id`). Must belong to `:groupId`. When omitted, resolved from `rarity` (falling back to the group's first tier). |
+| `rarity` | string (optional) | `common` \| `uncommon` \| `rare` \| `epic` | Legacy rarity key kept for backward compatibility (default `common`). Synchronized automatically when `tierId` references a default-seeded tier. |
 | `globalDiscountType` | string (optional) | `percent` \| `fixed` | Default shop discount type for this badge. |
 | `globalDiscountValue` | integer (optional) | ≥ 0; ≤ 100 when type is `percent` | Default shop discount amount. |
-| `isSecret` | boolean (optional) | — | Secret badge flag (default `false`). Students see that the badge exists and its `rarity` (colour), while `name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount`, `globalDiscountType`, and `globalDiscountValue` stay `null` (`isRevealed: false`) until they earn it. Student `BADGE_ADDED` notifications omit `badgeName` when `true`. |
+| `isSecret` | boolean (optional) | — | Secret badge flag (default `false`). Students see that the badge exists along with its `rarity`, `tierId`, and `tier` (`{ id, name, color, displayOrder }`), while `name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount`, `globalDiscountType`, and `globalDiscountValue` stay `null` (`isRevealed: false`) until they earn it. Student `BADGE_ADDED` notifications omit `badgeName` when `true`. |
 | `isPublished` | boolean (optional) | — | Visibility toggle (default `false`). When `false`, students cannot see the badge and no `BADGE_ADDED` notification is sent until published. Setting `true` auto-sets `publishedAt` and notifies enrolled students. |
 
-**Response:** `201 Created` — persisted badge entity (camelCase fields, including `isPublished`, `publishedAt`, and `isSecret`).
+**Response:** `201 Created` — persisted badge entity (camelCase fields, including `tierId`, `tier`, `isPublished`, `publishedAt`, and `isSecret`).
 
-**Errors:** `403 Forbidden` when token is missing/invalid or caller is not a lecturer; `404 Not Found` when the group does not exist.
+**Errors:** `400 Bad Request` when `tierId` is invalid or does not belong to `:groupId`; `403 Forbidden` when token is missing/invalid or caller is not a lecturer; `404 Not Found` when the group does not exist.
 
 **Example**
 
@@ -1306,14 +1310,14 @@ Cookie: maq_auth=…
 
 **Endpoint:** `GET /api/groups/:groupId/badges`
 
-Lists badges for a course group (includes `isSecret` and `isRevealed` on every item).
+Lists badges for a course group (includes `tierId`, `tier`, `isSecret`, and `isRevealed` on every item).
 - **Group owner / admin / superadmin:** sees all badges (published and unpublished) with full details and `isRevealed: true`.
-- **Enrolled students:** see published badges only (`isPublished: true`). For a secret badge (`isSecret: true`) that the caller has **not** earned in this group, `isRevealed` is `false`, `rarity` stays visible (to indicate the badge colour/quality), and `name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount`, `globalDiscountType`, and `globalDiscountValue` are returned as `null`. Once the caller earns the badge, `isRevealed` becomes `true` and full details are returned.
+- **Enrolled students:** see published badges only (`isPublished: true`). For a secret badge (`isSecret: true`) that the caller has **not** earned in this group, `isRevealed` is `false`, `rarity`, `tierId`, and `tier` stay visible (to indicate the badge tier name and colour), and `name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount`, `globalDiscountType`, and `globalDiscountValue` are returned as `null`. Once the caller earns the badge, `isRevealed` becomes `true` and full details are returned.
 - **Errors:** `401 Unauthorized` when session is missing/invalid; `403 Forbidden` when caller is neither group owner nor enrolled in the group; `404 Not Found` when the group does not exist.
 
 **Endpoint:** `PATCH /api/groups/:groupId/badges/:badgeId`
 
-Updates a badge definition (`name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount`, `rarity`, `isPublished`, `isSecret`, `globalDiscountType`, `globalDiscountValue`). Lecturer/owner only. Transitioning `isPublished` from `false` to `true` auto-sets `publishedAt` and emits `BADGE_ADDED` to enrolled students (omitting `badgeName` when `isSecret: true`).
+Updates a badge definition (`name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount`, `tierId`, `rarity`, `isPublished`, `isSecret`, `globalDiscountType`, `globalDiscountValue`). Lecturer/owner only. Transitioning `isPublished` from `false` to `true` auto-sets `publishedAt` and emits `BADGE_ADDED` to enrolled students (omitting `badgeName` when `isSecret: true`).
 
 **Endpoint:** `DELETE /api/groups/:groupId/badges/:badgeId`
 
@@ -1321,14 +1325,85 @@ Removes the badge, revokes it from all students (currency only — `totalEarned`
 
 **Endpoint:** `GET /api/groups/:groupId/students/:accountId/badges`
 
-Returns `{ "badges": [...] }` ordered by `id ASC`. Each item contains `id`, `name`, `icon`, `rarity`, `educationalDescription`, `storyDescription`, `rewardAmount`, `isSecret`, `isRevealed`, and `isEarned`.
+Returns `{ "badges": [...] }` ordered by `id ASC`. Each item contains `id`, `name`, `icon`, `rarity`, `tierId`, `tier`, `educationalDescription`, `storyDescription`, `rewardAmount`, `isSecret`, `isRevealed`, and `isEarned`.
 - **Group owner / admin / superadmin:** sees all badges (published and unpublished) with full details (`isRevealed: true`).
-- **Enrolled students:** see published badges only (`isPublished: true`). Secret badge masking is evaluated against the **viewer**: details are returned only if **the viewer** earned that badge (when inspecting a teammate who earned a secret badge the viewer lacks, `isEarned` is `true`, `isSecret` is `true`, `isRevealed` is `false`, `rarity` stays visible, and `name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount` are `null`).
+- **Enrolled students:** see published badges only (`isPublished: true`). Secret badge masking is evaluated against the **viewer**: details are returned only if **the viewer** earned that badge (when inspecting a teammate who earned a secret badge the viewer lacks, `isEarned` is `true`, `isSecret` is `true`, `isRevealed` is `false`, `rarity`, `tierId`, and `tier` stay visible, and `name`, `icon`, `educationalDescription`, `storyDescription`, `rewardAmount` are `null`).
 - **Errors:** `401 Unauthorized` when session is missing/invalid; `403 Forbidden` when caller is neither group owner nor enrolled in the group; `404 Not Found` when the target student is not enrolled.
 
 **Endpoint:** `POST /api/groups/:groupId/students/:accountId/badges/:badgeId/toggle`
 
 Grant: `currency` and `totalEarned` increase by `rewardAmount`, and a `BADGE_EARNED` notification is logged for that student (revealing the badge name and setting `isSecret: true` for secret badges). Revoke: `currency` decreases (min 0); **`totalEarned` unchanged**. Response: `{ "isEarned": boolean }`.
+
+---
+
+## Badge Tiers (per-group rarities)
+
+Manages customizable badge tiers (`gamification.badge_tiers`) scoped to a course group. Every group is automatically seeded with four default tiers (`Zwykła` `#00eeff`, `Niezwykła` `#ddff00`, `Rzadka` `#ff9142`, `Epicka` `#e486db`) that lecturers can freely rename, recolor, reorder, or delete (while keeping at least one tier per group).
+
+### List badge tiers
+
+**Endpoint:** `GET /api/groups/:groupId/badge-tiers`
+
+**Auth:** Authenticated group owner / administrator / superadmin **or** student enrolled in the group (`maq_session` / `maq_auth` cookie).
+
+**Response:** `200 OK` — array ordered by `displayOrder ASC, id ASC`. Each item contains `id`, `groupId`, `name`, `color` (`#rrggbb`), `displayOrder`, `defaultKey` (`common` \| `uncommon` \| `rare` \| `epic` \| `null`), and `badgeCount` (total badges for owners; published badges only for enrolled students).
+
+**Errors:** `401 Unauthorized`, `403 Forbidden`, `404 Not Found`.
+
+### Create badge tier
+
+**Endpoint:** `POST /api/groups/:groupId/badge-tiers`
+
+**Auth:** Group owner / administrator / superadmin.
+
+**Request body (JSON):**
+
+| Field | Type | Rules | Description |
+| ----- | ---- | ----- | ----------- |
+| `name` | string | required, trimmed, 1–100 chars | Unique tier name within the group (case-insensitive). |
+| `color` | string | required, `#RRGGBB` | 6-digit hexadecimal color (normalized to lowercase). |
+| `displayOrder` | integer (optional) | `0`–`10000` | Display position; defaults to `max(displayOrder) + 1`. |
+| `auth` | string (optional) | — | Optional legacy soft auth token. |
+
+**Response:** `201 Created` — persisted badge tier entity.
+
+**Errors:** `400 Bad Request` (invalid input or max 50 tiers per group reached), `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict` (duplicate tier name in group).
+
+### Reorder badge tiers
+
+**Endpoint:** `PATCH /api/groups/:groupId/badge-tiers/reorder`
+
+**Auth:** Group owner / administrator / superadmin.
+
+**Request body (JSON):** `{ "items": [{ "id": 4, "displayOrder": 0 }, { "id": 1, "displayOrder": 1 }] }` (1–50 unique tier ids belonging to `:groupId`).
+
+**Response:** `200 OK` — updated group badge tiers ordered by `displayOrder ASC, id ASC`.
+
+**Errors:** `400 Bad Request` (empty payload or duplicate ids), `401 Unauthorized`, `403 Forbidden`, `404 Not Found`.
+
+### Update badge tier
+
+**Endpoint:** `PATCH /api/groups/:groupId/badge-tiers/:tierId`
+
+**Auth:** Group owner / administrator / superadmin.
+
+**Request body (JSON):** Optional `name`, `color` (`#RRGGBB`), `displayOrder` (`0`–`10000`), and `auth`. Explicit `null` values are rejected. Works identically for both default-seeded and custom tiers.
+
+**Response:** `200 OK` — updated badge tier entity.
+
+**Errors:** `400 Bad Request`, `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict` (duplicate name).
+
+### Delete badge tier
+
+**Endpoint:** `DELETE /api/groups/:groupId/badge-tiers/:tierId`
+
+**Auth:** Group owner / administrator / superadmin.
+
+**Optional reassignment:** Pass `replacementTierId` either as query param (`?replacementTierId=2`) or in the JSON body (`{ "replacementTierId": 2 }`). When badges reference the deleted tier, they are atomically reassigned to `replacementTierId` in a single transaction before deletion; if badges reference the tier and no `replacementTierId` is provided, the endpoint returns `409 Conflict`. Deleting the last remaining tier in a group is always rejected with `409 Conflict`.
+
+**Response:** `200 OK` — `{ "deleted": true, "id": 2, "reassignedBadgesCount": 3 }`.
+
+**Errors:** `400 Bad Request` (invalid `replacementTierId` or `replacementTierId === tierId`), `401 Unauthorized`, `403 Forbidden`, `404 Not Found`, `409 Conflict` (last tier or tier in use without `replacementTierId`).
 
 ---
 
@@ -1683,7 +1758,7 @@ Save a group's full configuration (settings, badges, ranks, shop items with pric
 | `isPublic` | boolean | Visibility flag. |
 | `creatorAccountId` | integer | Lecturer account id that created the template. |
 | `baseGroupId` | integer \| null | Source group id. |
-| `data` | object (JSONB) | Full snapshot — group settings, badges, ranks, item categories, items with shop listings (incl. rank prices & badge promotions), posts, stages with activities. |
+| `data` | object (JSONB) | Full snapshot — group settings, badge tiers, badges, ranks, item categories, items with shop listings (incl. rank prices & badge promotions), posts, stages with activities. |
 | `createdAt` | string (ISO-8601) | Creation timestamp. |
 
 **Errors:**

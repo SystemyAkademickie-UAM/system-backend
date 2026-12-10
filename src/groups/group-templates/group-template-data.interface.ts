@@ -7,6 +7,8 @@
 export interface GroupTemplateData {
   /** Core group settings (name, currency, lives, banner, etc.). */
   group: GroupTemplateGroupSettings;
+  /** Custom and default badge tiers defined in the group (optional in legacy templates). */
+  badgeTiers?: GroupTemplateBadgeTier[];
   /** Badges defined in the group. */
   badges: GroupTemplateBadge[];
   /** Ranks defined in the group. */
@@ -33,6 +35,15 @@ export interface GroupTemplateGroupSettings {
   livesIcon: string | null;
 }
 
+export interface GroupTemplateBadgeTier {
+  id: number;
+  groupId: number;
+  name: string;
+  color: string;
+  displayOrder: number;
+  defaultKey: string | null;
+}
+
 export interface GroupTemplateBadge {
   id: number;
   groupId: number | null;
@@ -42,6 +53,8 @@ export interface GroupTemplateBadge {
   storyDescription: string | null;
   rewardAmount: number | null;
   rarity: string;
+  /** Referenced badge tier id; optional because templates saved before migration 041 lack it. */
+  tierId?: number | null;
   globalDiscountType: string | null;
   globalDiscountValue: number | null;
   /** Secret badge flag; optional because templates saved before migration 038 lack it. */

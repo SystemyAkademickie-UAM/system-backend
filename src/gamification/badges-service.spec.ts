@@ -7,19 +7,33 @@ import { DataSource } from 'typeorm';
 import { SessionService } from '../auth/session/session.service';
 import { BacklogService } from '../backlog/backlog-service';
 import { STUDENT_ROLE_NAME } from '../constants/role-name-constants';
-import { BadgeEntity } from '../database/entities/badge.entity';
+import { BadgeEntity, BadgeRarity } from '../database/entities/badge.entity';
+import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { BadgesService } from './badges-service';
+import { BadgeTiersService } from './badge-tiers-service';
 import { RanksService } from './ranks-service';
 
 const GROUP_ID = 7;
 const ORGANIZATION_ID = 3;
 const STUDENT_ACCOUNT_ID = 100;
 const ENROLLMENT_ID = 55;
+
+function buildTier(overrides: Partial<BadgeTierEntity> = {}): BadgeTierEntity {
+  return Object.assign(new BadgeTierEntity(), {
+    id: 11,
+    groupId: GROUP_ID,
+    name: 'Zwykła',
+    color: '#00eeff',
+    displayOrder: 0,
+    defaultKey: 'common',
+    ...overrides,
+  });
+}
 
 function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
   return Object.assign(new BadgeEntity(), {
@@ -31,6 +45,8 @@ function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
     storyDescription: 'Bohater rusza w drogę',
     rewardAmount: 10,
     rarity: 'common',
+    tierId: 11,
+    tier: buildTier(),
     isPublished: true,
     publishedAt: null,
     globalDiscountType: null,
@@ -50,6 +66,7 @@ describe('BadgesService', () => {
   let earnedBadgeRepository: { find: jest.Mock };
   let groupRepository: { exist: jest.Mock };
   let enrollmentRepository: { findOne: jest.Mock };
+  let badgeTiersService: { resolveTierForBadge: jest.Mock };
   const mockRequest = {} as Request;
   const regularBadge = buildBadge({ id: 1 });
   const secretEarnedBadge = buildBadge({ id: 2, name: 'Nocny marek', isSecret: true });
@@ -93,6 +110,12 @@ describe('BadgesService', () => {
     enrollmentRepository = {
       findOne: jest.fn().mockResolvedValue({ id: ENROLLMENT_ID, groupId: GROUP_ID, studentAccountId: STUDENT_ACCOUNT_ID }),
     };
+    badgeTiersService = {
+      resolveTierForBadge: jest.fn().mockResolvedValue({
+        tier: buildTier(),
+        rarity: BadgeRarity.COMMON,
+      }),
+    };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BadgesService,
@@ -106,6 +129,7 @@ describe('BadgesService', () => {
         { provide: getRepositoryToken(GroupEntity), useValue: groupRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
         { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+        { provide: BadgeTiersService, useValue: badgeTiersService },
       ],
     }).compile();
     service = module.get<BadgesService>(BadgesService);
@@ -126,7 +150,11 @@ describe('BadgesService', () => {
       groupAuthorizationService.isLecturerOwner.mockResolvedValue(true);
       const actual = await service.getBadgesForGroup(mockRequest, GROUP_ID);
       expect(groupAuthorizationService.isLecturerOwner).toHaveBeenCalledWith(1, GROUP_ID, ORGANIZATION_ID);
-      expect(badgeRepository.find).toHaveBeenCalledWith({ where: { groupId: GROUP_ID }, order: { id: 'ASC' } });
+      expect(badgeRepository.find).toHaveBeenCalledWith({
+        where: { groupId: GROUP_ID },
+        relations: { tier: true },
+        order: { id: 'ASC' },
+      });
       expect(actual.map((badge) => badge.name)).toEqual(['Pierwsze kroki', 'Nocny marek', 'Ukryty mistrz']);
       expect(actual.every((badge) => badge.isRevealed)).toBe(true);
       expect(earnedBadgeRepository.find).not.toHaveBeenCalled();
@@ -136,6 +164,7 @@ describe('BadgesService', () => {
       const actual = await service.getBadgesForGroup(mockRequest, GROUP_ID);
       expect(badgeRepository.find).toHaveBeenCalledWith({
         where: { groupId: GROUP_ID, isPublished: true },
+        relations: { tier: true },
         order: { id: 'ASC' },
       });
       expect(userRolesService.findAccountIdForRoleInOrganization).toHaveBeenCalledWith(1, ORGANIZATION_ID, STUDENT_ROLE_NAME);
@@ -151,6 +180,8 @@ describe('BadgesService', () => {
         storyDescription: null,
         rewardAmount: null,
         rarity: 'common',
+        tierId: 11,
+        tier: { id: 11, name: 'Zwykła', color: '#00eeff', displayOrder: 0 },
         globalDiscountType: null,
         globalDiscountValue: null,
         isSecret: true,
@@ -226,6 +257,22 @@ describe('BadgesService', () => {
         badgeName: 'Pierwsze kroki',
       });
     });
+
+    it('creates a badge linked to an explicit custom tierId and returns the tier summary', async () => {
+      const customTier = buildTier({ id: 25, name: 'Lśniąca', color: '#ffd700', displayOrder: 4, defaultKey: null });
+      badgeTiersService.resolveTierForBadge.mockResolvedValue({ tier: customTier, rarity: BadgeRarity.COMMON });
+      const actual = await service.createBadge(mockRequest, GROUP_ID, {
+        name: 'Złota gwiazda',
+        icon: '⭐',
+        tierId: 25,
+      });
+      expect(badgeTiersService.resolveTierForBadge).toHaveBeenCalledWith(GROUP_ID, {
+        tierId: 25,
+        rarity: undefined,
+      });
+      expect(badgeRepository.create).toHaveBeenCalledWith(expect.objectContaining({ tierId: 25, rarity: 'common' }));
+      expect(actual.tier).toEqual({ id: 25, name: 'Lśniąca', color: '#ffd700', displayOrder: 4 });
+    });
   });
 
   describe('updateBadge', () => {
@@ -263,6 +310,19 @@ describe('BadgesService', () => {
       badgeRepository.findOne.mockResolvedValue(buildBadge({ id: 3, isSecret: true, isPublished: true }));
       const actual = await service.updateBadge(mockRequest, GROUP_ID, 3, { name: 'Nowa nazwa' });
       expect(actual).toMatchObject({ name: 'Nowa nazwa', isSecret: true });
+    });
+
+    it('updates the badge tier when tierId is provided', async () => {
+      const customTier = buildTier({ id: 33, name: 'Pospolita', color: '#22c55e', displayOrder: 5, defaultKey: null });
+      badgeRepository.findOne.mockResolvedValue(buildBadge({ id: 3 }));
+      badgeTiersService.resolveTierForBadge.mockResolvedValue({ tier: customTier, rarity: BadgeRarity.COMMON });
+      const actual = await service.updateBadge(mockRequest, GROUP_ID, 3, { tierId: 33 });
+      expect(badgeTiersService.resolveTierForBadge).toHaveBeenCalledWith(GROUP_ID, {
+        tierId: 33,
+        rarity: undefined,
+      });
+      expect(badgeRepository.save).toHaveBeenCalledWith(expect.objectContaining({ id: 3, tierId: 33 }));
+      expect(actual.tier).toEqual({ id: 33, name: 'Pospolita', color: '#22c55e', displayOrder: 5 });
     });
   });
 });

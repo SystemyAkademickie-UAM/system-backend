@@ -17,18 +17,21 @@ import { BacklogService } from '../backlog/backlog-service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { applyBadgeGrantDelta, applyBadgeRevokeDelta } from './student-stats-reward.helper';
+import type { BadgeTierSummary } from '../gamification/badge-tier-summary.type';
 import { toVisibleBadge } from '../gamification/to-visible-badge';
 
 /**
  * Badge item returned to the frontend with an `isEarned` flag.
  * For an unrevealed secret badge (`isSecret && !isRevealed`) the detail fields are `null`
- * while `rarity` stays visible so the client can show the badge colour.
+ * while `rarity`, `tierId`, and `tier` stay visible so the client can show the badge colour.
  */
 export interface StudentBadgeItem {
   id: number;
   name: string | null;
   icon: string | null;
   rarity: string;
+  tierId: number | null;
+  tier: BadgeTierSummary | null;
   educationalDescription: string | null;
   storyDescription: string | null;
   rewardAmount: number | null;
@@ -76,6 +79,7 @@ export class StudentBadgesService {
     const enrollment = await this.findEnrollmentOrFail(groupId, accountId);
     const badges = await this.badgeRepository.find({
       where: viewer.isOwner ? { groupId } : { groupId, isPublished: true },
+      relations: { tier: true },
       order: { id: 'ASC' },
     });
     const earnedBadgeIds = await this.findEarnedBadgeIds(enrollment.id);
@@ -235,6 +239,8 @@ export class StudentBadgesService {
       name: visible.name,
       icon: visible.icon,
       rarity: visible.rarity,
+      tierId: visible.tierId,
+      tier: visible.tier,
       educationalDescription: visible.educationalDescription,
       storyDescription: visible.storyDescription,
       rewardAmount: visible.rewardAmount,

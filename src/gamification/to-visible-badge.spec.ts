@@ -1,5 +1,18 @@
 import { BadgeEntity } from '../database/entities/badge.entity';
+import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { toVisibleBadge } from './to-visible-badge';
+
+function buildTier(overrides: Partial<BadgeTierEntity> = {}): BadgeTierEntity {
+  return Object.assign(new BadgeTierEntity(), {
+    id: 14,
+    groupId: 7,
+    name: 'Lśniąca',
+    color: '#e486db',
+    displayOrder: 3,
+    defaultKey: 'epic',
+    ...overrides,
+  });
+}
 
 function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
   return Object.assign(new BadgeEntity(), {
@@ -11,6 +24,8 @@ function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
     storyDescription: 'Legenda głosi…',
     rewardAmount: 42,
     rarity: 'epic',
+    tierId: 14,
+    tier: buildTier(),
     isPublished: true,
     publishedAt: null,
     globalDiscountType: 'percent',
@@ -21,19 +36,27 @@ function buildBadge(overrides: Partial<BadgeEntity> = {}): BadgeEntity {
 }
 
 describe('toVisibleBadge', () => {
-  it('returns a regular badge unchanged and marked as revealed', () => {
+  it('returns a regular badge with mapped tier summary and marked as revealed', () => {
     const inputBadge = buildBadge();
     const actual = toVisibleBadge({ badge: inputBadge, canSeeSecret: false });
-    expect(actual).toEqual({ ...inputBadge, isRevealed: true });
+    expect(actual).toEqual({
+      ...inputBadge,
+      tier: { id: 14, name: 'Lśniąca', color: '#e486db', displayOrder: 3 },
+      isRevealed: true,
+    });
   });
 
   it('reveals a secret badge when the viewer can see it', () => {
     const inputBadge = buildBadge({ isSecret: true });
     const actual = toVisibleBadge({ badge: inputBadge, canSeeSecret: true });
-    expect(actual).toEqual({ ...inputBadge, isRevealed: true });
+    expect(actual).toEqual({
+      ...inputBadge,
+      tier: { id: 14, name: 'Lśniąca', color: '#e486db', displayOrder: 3 },
+      isRevealed: true,
+    });
   });
 
-  it('masks secret badge details but keeps the rarity (colour) visible', () => {
+  it('masks secret badge details while keeping rarity, tierId, and tier colour visible', () => {
     const inputBadge = buildBadge({ isSecret: true });
     const actual = toVisibleBadge({ badge: inputBadge, canSeeSecret: false });
     expect(actual).toEqual({
@@ -45,6 +68,8 @@ describe('toVisibleBadge', () => {
       storyDescription: null,
       rewardAmount: null,
       rarity: 'epic',
+      tierId: 14,
+      tier: { id: 14, name: 'Lśniąca', color: '#e486db', displayOrder: 3 },
       isPublished: true,
       publishedAt: null,
       globalDiscountType: null,
@@ -52,6 +77,13 @@ describe('toVisibleBadge', () => {
       isSecret: true,
       isRevealed: false,
     });
+  });
+
+  it('returns null tier summary when no tier relation is loaded', () => {
+    const inputBadge = buildBadge({ tierId: null, tier: null });
+    const actual = toVisibleBadge({ badge: inputBadge, canSeeSecret: true });
+    expect(actual.tier).toBeNull();
+    expect(actual.tierId).toBeNull();
   });
 
   it('does not mutate the source entity when masking', () => {
