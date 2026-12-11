@@ -29,6 +29,8 @@ import { GroupTemplatesCrudService } from './group-templates/group-templates-cru
 import { GroupTemplatesExportService } from './group-templates/group-templates-export-service';
 import { GroupTemplatesImportService } from './group-templates/group-templates-import-service';
 import { ShopSchedulerService } from './shop-scheduler-service';
+import { GroupStatisticsController } from './statistics/group-statistics.controller';
+import { GroupStatisticsService } from './statistics/group-statistics.service';
 
 @Module({
   imports: [
@@ -55,6 +57,7 @@ import { ShopSchedulerService } from './shop-scheduler-service';
     GroupsCurrencyController,
     GroupTemplatesController,
     GroupTemplatesCrudController,
+    GroupStatisticsController,
   ],
   providers: [
     GroupsService,
@@ -66,6 +69,7 @@ import { ShopSchedulerService } from './shop-scheduler-service';
     GroupTemplatesImportService,
     GroupTemplatesCrudService,
     ShopSchedulerService,
+    GroupStatisticsService,
   ],
 })
 export class GroupsModule {}

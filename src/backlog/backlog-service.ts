@@ -24,6 +24,7 @@ import {
 } from './backlog-payload';
 import { ORGANIZATION_LOG_INBOX_KIND_BY_TYPE } from '../constants/organization-log-constants';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
+import { GroupStatisticsCacheService } from '../groups/statistics/group-statistics-cache.service';
 
 export interface BacklogItemResponse {
   id: number;
@@ -72,7 +73,8 @@ export class BacklogService {
     private readonly userRepository: Repository<UserEntity>,
     private readonly sessionService: SessionService,
     private readonly userRolesService: UserRolesService,
-    @Optional() private readonly organizationLogService?: OrganizationLogService) {}
+    @Optional() private readonly organizationLogService?: OrganizationLogService,
+    @Optional() private readonly groupStatisticsCache?: GroupStatisticsCacheService) {}
 
   async logEvent(
     internalGroupId: number,
@@ -138,6 +140,7 @@ export class BacklogService {
         manager,
       });
     }
+    this.groupStatisticsCache?.invalidateGroup(internalGroupId);
     return saved;
   }
 
@@ -193,6 +196,7 @@ export class BacklogService {
     );
 
     await repo.save(entries, { chunk: 100 });
+    this.groupStatisticsCache?.invalidateGroup(internalGroupId);
   }
 
   async getStudentBacklog(
