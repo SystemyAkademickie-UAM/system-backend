@@ -1,6 +1,6 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 
 import { EDUCATION_SCHEMA } from '../../constants/database-schema-constants';
 import { AccountEntity } from '../../database/entities/account.entity';
@@ -8,6 +8,21 @@ import { GroupTemplateFavoriteEntity } from '../../database/entities/group-templ
 import { GroupTemplateEntity } from '../../database/entities/group-template.entity';
 import { UserEntity } from '../../database/entities/user.entity';
 import { formatLecturerDisplay } from '../../utils/lecturer-display.util';
+import {
+  ImportGroupTemplateDuplicateStrategy,
+  ImportGroupTemplateVisibilityMode,
+  type ImportGroupTemplatesDto,
+} from '../dto/group-templates-json.dto';
+import {
+  buildUniqueTemplateName,
+  GROUP_TEMPLATE_JSON_FORMAT,
+  GROUP_TEMPLATE_JSON_FORMAT_VERSION,
+  validateAndSanitizeTemplateData,
+  type GroupTemplatesExportPayload,
+  type ImportedTemplateSummary,
+  type ImportGroupTemplatesResult,
+  type SkippedTemplateSummary,
+} from './group-templates-json.validator';
 
 export interface PaginatedGroupTemplates {
   items: GroupTemplateListItem[];
@@ -241,6 +256,155 @@ export class GroupTemplatesCrudService {
     });
 
     return this.templatesRepository.save(clonedTemplate);
+  }
+
+  async exportTemplatesAsJson(
+    lecturerAccountId: number,
+    options: { scope: 'my' | 'public'; favoritesOnly?: boolean; ids?: number[] },
+  ): Promise<GroupTemplatesExportPayload> {
+    let entities: GroupTemplateEntity[];
+    let resolvedScope: 'public' | 'my' | 'selection';
+
+    if (options.ids && options.ids.length > 0) {
+      const uniqueIds = [...new Set(options.ids)];
+      entities = await this.templatesRepository.find({
+        where: { id: In(uniqueIds) },
+        order: { createdAt: 'DESC' },
+      });
+      if (entities.length === 0) {
+        throw new NotFoundException('No matching templates found for export');
+      }
+      for (const template of entities) {
+        if (!template.isPublic && template.creatorAccountId !== lecturerAccountId) {
+          throw new ForbiddenException(`Cannot export private template ${template.id}`);
+        }
+      }
+      resolvedScope = 'selection';
+    } else if (options.scope === 'my') {
+      entities = await this.templatesRepository.find({
+        where: { creatorAccountId: lecturerAccountId },
+        order: { createdAt: 'DESC' },
+      });
+      resolvedScope = 'my';
+    } else {
+      const query = this.templatesRepository
+        .createQueryBuilder('t')
+        .where('t.is_public = :isPublic', { isPublic: true });
+
+      if (options.favoritesOnly) {
+        query.andWhere(
+          `EXISTS (
+            SELECT 1 FROM ${EDUCATION_SCHEMA}.group_template_favorites fav
+            WHERE fav.template_id = t.id AND fav.account_id = :accountId
+          )`,
+          { accountId: lecturerAccountId },
+        );
+      }
+
+      entities = await query.orderBy('t.created_at', 'DESC').getMany();
+      resolvedScope = 'public';
+    }
+
+    const exportedTemplates = entities.map((template) => ({
+      name: template.name,
+      description: template.description ?? null,
+      isPublic: Boolean(template.isPublic),
+      data: template.data,
+    }));
+
+    return {
+      format: GROUP_TEMPLATE_JSON_FORMAT,
+      formatVersion: GROUP_TEMPLATE_JSON_FORMAT_VERSION,
+      exportedAt: new Date().toISOString(),
+      scope: resolvedScope,
+      count: exportedTemplates.length,
+      templates: exportedTemplates,
+    };
+  }
+
+  async importTemplatesFromJson(
+    lecturerAccountId: number,
+    dto: ImportGroupTemplatesDto,
+  ): Promise<ImportGroupTemplatesResult> {
+    if (dto.format !== undefined && dto.format !== GROUP_TEMPLATE_JSON_FORMAT) {
+      throw new BadRequestException(`Unsupported template JSON format: ${dto.format}`);
+    }
+    if (
+      dto.formatVersion !== undefined &&
+      dto.formatVersion !== GROUP_TEMPLATE_JSON_FORMAT_VERSION
+    ) {
+      throw new BadRequestException(
+        `Unsupported template JSON formatVersion: ${dto.formatVersion}`,
+      );
+    }
+
+    const sanitizedEntries = dto.templates.map((entry, index) => ({
+      name: entry.name.trim(),
+      description: entry.description ?? null,
+      isPublicFromFile: Boolean(entry.isPublic),
+      data: validateAndSanitizeTemplateData(entry.data, index),
+    }));
+
+    const visibilityMode =
+      dto.visibilityMode ?? ImportGroupTemplateVisibilityMode.PRIVATE;
+    const duplicateStrategy =
+      dto.duplicateStrategy ?? ImportGroupTemplateDuplicateStrategy.RENAME;
+
+    return this.templatesRepository.manager.transaction(async (manager) => {
+      const existingOwned = await manager.find(GroupTemplateEntity, {
+        where: { creatorAccountId: lecturerAccountId },
+        select: ['name'],
+      });
+      const existingNamesLower = new Set(
+        existingOwned.map((row) => row.name.trim().toLowerCase()),
+      );
+
+      const imported: ImportedTemplateSummary[] = [];
+      const skipped: SkippedTemplateSummary[] = [];
+      const now = new Date();
+
+      for (const entry of sanitizedEntries) {
+        const lowerName = entry.name.toLowerCase();
+        if (
+          duplicateStrategy === ImportGroupTemplateDuplicateStrategy.SKIP &&
+          existingNamesLower.has(lowerName)
+        ) {
+          skipped.push({ name: entry.name, reason: 'duplicate' });
+          continue;
+        }
+
+        const resolvedName = buildUniqueTemplateName(entry.name, existingNamesLower);
+        const isPublic =
+          visibilityMode === ImportGroupTemplateVisibilityMode.PUBLIC
+            ? true
+            : visibilityMode === ImportGroupTemplateVisibilityMode.PRESERVE
+              ? entry.isPublicFromFile
+              : false;
+
+        const entity = manager.create(GroupTemplateEntity, {
+          name: resolvedName,
+          description: entry.description,
+          isPublic,
+          publishedAt: isPublic ? now : null,
+          creatorAccountId: lecturerAccountId,
+          baseGroupId: null,
+          data: entry.data,
+        });
+        const saved = await manager.save(GroupTemplateEntity, entity);
+        imported.push({
+          id: saved.id,
+          name: saved.name,
+          isPublic: saved.isPublic,
+        });
+      }
+
+      return {
+        importedCount: imported.length,
+        skippedCount: skipped.length,
+        imported,
+        skipped,
+      };
+    });
   }
 
   private async loadFavoriteTemplateIds(

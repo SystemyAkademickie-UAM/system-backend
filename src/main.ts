@@ -48,6 +48,7 @@ async function bootstrap(): Promise<void> {
         },
       },
     }));
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: false }));
   app.use(cookieParser());
   app.use(passport.initialize());
