@@ -3,7 +3,7 @@ name: Docker build and push
 on:
   push:
     branches:
-      - production
+      - main
       - developer
 
 jobs:
@@ -21,17 +21,24 @@ jobs:
         id: image
         run: |
           image=ghcr.io/systemyakademickie-uam/system-backend
+          sha_tag="${image}:sha-${GITHUB_SHA::7}"
           case "$GITHUB_REF_NAME" in
-            production)
+            main)
               {
                 echo "tags<<EOF"
                 echo "${image}:stable"
                 echo "${image}:latest"
+                echo "${sha_tag}"
                 echo "EOF"
               } >> "$GITHUB_OUTPUT"
               ;;
             developer)
-              echo "tags=${image}:developer" >> "$GITHUB_OUTPUT"
+              {
+                echo "tags<<EOF"
+                echo "${image}:developer"
+                echo "${sha_tag}"
+                echo "EOF"
+              } >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Ref $GITHUB_REF_NAME does not publish an image." >&2
