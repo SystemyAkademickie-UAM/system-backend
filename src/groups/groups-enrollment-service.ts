@@ -123,7 +123,8 @@ export class GroupsEnrollmentService {
       const entity = this.enrollmentRepository.create({ groupId, studentAccountId });
       const saved = await this.enrollmentRepository.save(entity);
 
-      const initialRankId = await this.ranksService.calculateRankForPoints(groupId, 0);
+      const initialRank = await this.ranksService.findRankForPoints(groupId, 0);
+      const initialRankId = initialRank?.id ?? null;
       const maxLives = group.lives ?? group.startingLives ?? 3;
       const configuredStarting = group.startingLives ?? group.lives ?? 3;
       const stats = this.studentStatsRepository.create({
@@ -136,9 +137,25 @@ export class GroupsEnrollmentService {
       await this.studentStatsRepository.save(stats);
 
       await this.backlogService.logEvent(groupId, studentAccountId, 'STUDENT_JOINED', {
-        message: `Uczeń dołączył do grupy.`,
+        message: 'Osoba studiująca dołączyła do grupy.',
         accountId: studentAccountId,
       });
+
+      if (initialRank !== null) {
+        await this.backlogService.logEvent(groupId, studentAccountId, 'INITIAL_RANK_ASSIGNED', {
+          message: `Przypisano rangę początkową: ${initialRank.name}.`,
+          rankId: initialRank.id,
+          rankName: initialRank.name,
+          isInitialRank: true,
+        });
+        await this.backlogService.logEvent(groupId, studentAccountId, 'STUDENT_INITIAL_RANK_ASSIGNED', {
+          message: `Przypisano rangę początkową: ${initialRank.name}.`,
+          accountId: studentAccountId,
+          rankId: initialRank.id,
+          rankName: initialRank.name,
+          isInitialRank: true,
+        });
+      }
 
       return { enrollmentId: saved.id, groupId };
     } catch (err: unknown) {

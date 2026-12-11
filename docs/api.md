@@ -903,7 +903,11 @@ Each item has the following fields:
 | `LIVES_CHANGED` | Student | `message`, `delta`, `lives`, `studentNickname`, `studentName`, `studentSurname` |
 | `CURRENCY_ADDED` | Student | `message`, `amount`, `studentNickname`, `studentName`, `studentSurname` |
 | `RANK_UP` | Student | `message`, `rankId`, `rankName`, `studentNickname`, `studentName`, `studentSurname` |
+| `INITIAL_RANK_ASSIGNED` | Student | `message`, `rankId`, `rankName`, `isInitialRank` |
+| `STUDENT_INITIAL_RANK_ASSIGNED` | Lecturer | `message`, `accountId`, `rankId`, `rankName`, `isInitialRank`, `studentNickname`, `studentName`, `studentSurname` |
 | `BADGE_EARNED` | Student | `message`, `badgeId`, `badgeName`, `studentNickname`, `studentName`, `studentSurname` |
+| `STUDENT_BADGE_GRANTED` | Lecturer | `message`, `badgeId`, `badgeName`, `rewardAmount`, `studentNickname`, `studentName`, `studentSurname` |
+| `STUDENT_BADGE_REVOKED` | Lecturer | `message`, `badgeId`, `badgeName`, `studentNickname`, `studentName`, `studentSurname` |
 | `ACTIVITY_COMPLETED` | Student | `message`, `activityId`, `activityName`, `currency`, `studentNickname`, `studentName`, `studentSurname` |
 | `STUDENT_JOINED` | Lecturer | `message`, `studentNickname`, `studentName`, `studentSurname` |
 | `STAGE_ADDED` | Student | `message`, `stageName` |
