@@ -58,6 +58,8 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `POST /api/activities` — activity CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)
 - `GET /api/groups/:groupId/activities/:activityId/completions` — lecturer: list student account IDs with activity completed
 - `PATCH /api/groups/:groupId/activities/:activityId/completions` — lecturer: bulk set activity completions (transactional currency adjust)
+- `GET /api/groups/:groupId/reports/gamification?format=json|csv` — owner lecturer, administrator, or super: whole-group gamification report (JSON or wide CSV)
+- `GET /api/groups/:groupId/reports/shop?format=json|csv&detail=0|1` — owner lecturer, administrator, or super: shop report; `detail=1` adds the purchase log
 - `GET /api/groups/:groupId/students/:accountId/progress` — lecturer: progress tree with `isCompleted` flags
 - `POST /api/groups/:groupId/students/:accountId/activities/:activityId/toggle` — lecturer: toggle single activity completion
 - `GET /api/groups/:groupId/badges` — list group badges (`tierId`, `tier`, `isSecret`, `isRevealed`; unearned secret badge details are masked to `null` for non-owners while keeping `rarity`, `tierId`, and `tier` visible)
