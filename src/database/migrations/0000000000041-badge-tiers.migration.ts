@@ -56,14 +56,13 @@ WHERE b.tier_id IS NULL
   AND bt.default_key = COALESCE(NULLIF(LOWER(TRIM(b.rarity)), ''), 'common');
 
 UPDATE gamification.badges b
-SET tier_id = fallback.id
-FROM LATERAL (
+SET tier_id = (
   SELECT bt.id
   FROM gamification.badge_tiers bt
   WHERE bt.group_id = b.group_id
   ORDER BY bt.display_order ASC, bt.id ASC
   LIMIT 1
-) fallback
+)
 WHERE b.tier_id IS NULL
   AND b.group_id IS NOT NULL;
 `.trim();
