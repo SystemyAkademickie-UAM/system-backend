@@ -329,6 +329,17 @@ describe('StudentBadgesService.toggleBadge — secret badge notifications and tr
         isSecret: true,
       },
       expect.anything());
+    expect(backlogService.logEvent).toHaveBeenCalledWith(
+      GROUP_ID,
+      VIEWER_ACCOUNT_ID,
+      'STUDENT_BADGE_GRANTED',
+      {
+        message: 'Przyznano odznakę: Ukryty mistrz.',
+        badgeId: SECRET_BADGE_ID,
+        badgeName: 'Ukryty mistrz',
+        rewardAmount: 42,
+      },
+      expect.anything());
   });
 
   it('logs the standard notification when granting a regular badge', async () => {
@@ -344,6 +355,55 @@ describe('StudentBadgesService.toggleBadge — secret badge notifications and tr
         badgeId: 1,
         badgeName: 'Pierwsze kroki',
         rewardAmount: 10,
+      },
+      expect.anything());
+    expect(backlogService.logEvent).toHaveBeenCalledWith(
+      GROUP_ID,
+      VIEWER_ACCOUNT_ID,
+      'STUDENT_BADGE_GRANTED',
+      {
+        message: 'Przyznano odznakę: Pierwsze kroki.',
+        badgeId: 1,
+        badgeName: 'Pierwsze kroki',
+        rewardAmount: 10,
+      },
+      expect.anything());
+  });
+
+  it('omits rewardAmount from the lecturer grant event when the badge reward is 0', async () => {
+    badgeRepository.findOne.mockResolvedValue(buildBadge({ id: 1, name: 'Honorowa', rewardAmount: 0, isSecret: false }));
+    const actual = await service.toggleBadge(mockRequest, GROUP_ID, VIEWER_ACCOUNT_ID, 1);
+    expect(actual).toEqual({ isEarned: true });
+    expect(backlogService.logEvent).toHaveBeenCalledWith(
+      GROUP_ID,
+      VIEWER_ACCOUNT_ID,
+      'STUDENT_BADGE_GRANTED',
+      {
+        message: 'Przyznano odznakę: Honorowa.',
+        badgeId: 1,
+        badgeName: 'Honorowa',
+      },
+      expect.anything());
+  });
+
+  it('logs RANK_UP after the grant events when the rank changes', async () => {
+    jest.spyOn(rewardHelper, 'applyBadgeGrantDelta').mockResolvedValue({ previousRankId: 1, newRankId: 2 });
+    badgeRepository.findOne.mockResolvedValue(buildBadge({ id: 1, name: 'Pierwsze kroki', rewardAmount: 10, isSecret: false }));
+    mockQueryRunner.manager.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 2, name: 'Mistrz' });
+    const actual = await service.toggleBadge(mockRequest, GROUP_ID, VIEWER_ACCOUNT_ID, 1);
+    expect(actual).toEqual({ isEarned: true });
+    expect(backlogService.logEvent).toHaveBeenNthCalledWith(
+      3,
+      GROUP_ID,
+      VIEWER_ACCOUNT_ID,
+      'RANK_UP',
+      {
+        message: 'Otrzymano wyższą rangę: Mistrz.',
+        rankId: 2,
+        rankName: 'Mistrz',
+        previousRankId: 1,
       },
       expect.anything());
   });
@@ -363,7 +423,17 @@ describe('StudentBadgesService.toggleBadge — secret badge notifications and tr
         actorAccountId: VIEWER_ACCOUNT_ID,
         detail: { badgeName: 'Ukryty mistrz' },
       }));
-    expect(backlogService.logEvent).not.toHaveBeenCalled();
+    expect(backlogService.logEvent).toHaveBeenCalledTimes(1);
+    expect(backlogService.logEvent).toHaveBeenCalledWith(
+      GROUP_ID,
+      VIEWER_ACCOUNT_ID,
+      'STUDENT_BADGE_REVOKED',
+      {
+        message: 'Odebrano odznakę: Ukryty mistrz.',
+        badgeId: SECRET_BADGE_ID,
+        badgeName: 'Ukryty mistrz',
+      },
+      expect.anything());
   });
 
   it('rolls back and releases the transaction when saving fails', async () => {

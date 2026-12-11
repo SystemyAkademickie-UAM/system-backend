@@ -157,15 +157,23 @@ export class RanksService {
   }
 
   /**
-   * Calculates the highest rank a student can obtain based on their points.
+   * Finds the highest rank entity a student can obtain based on their points.
    * Returns null if no rank is available for the given points.
    */
-  async calculateRankForPoints(groupId: number, points: number): Promise<number | null> {
+  async findRankForPoints(groupId: number, points: number): Promise<RankEntity | null> {
     const ranks = await this.rankRepository.find({
       where: { groupId },
       order: { requiredPoints: 'DESC' },
     });
-    const rank = ranks.find(r => r.requiredPoints <= points);
+    return ranks.find(r => r.requiredPoints <= points) ?? null;
+  }
+
+  /**
+   * Calculates the highest rank a student can obtain based on their points.
+   * Returns null if no rank is available for the given points.
+   */
+  async calculateRankForPoints(groupId: number, points: number): Promise<number | null> {
+    const rank = await this.findRankForPoints(groupId, points);
     return rank ? rank.id : null;
   }
 

@@ -1011,15 +1011,19 @@ Each item has the following fields:
 
 | `type` | Visible to | Payload fields |
 | ------ | ---------- | -------------- |
-| `SHOP_PURCHASE` | Lecturer | `message`, `itemId`, `itemName`, `price`, `isExtraLife`, `storyDescription`, `educationalDescription` |
-| `ITEM_USED` | Lecturer | `message`, `itemId`, `itemName`, `basePrice`, `price`, `storyDescription`, `educationalDescription` |
+| `SHOP_PURCHASE` | Lecturer | `message`, `itemId`, `itemName`, `price`, `isExtraLife`, `storyDescription`, `educationalDescription`, `studentNickname`, `studentName`, `studentSurname` |
+| `ITEM_USED` | Lecturer | `message`, `itemId`, `itemName`, `basePrice`, `price`, `storyDescription`, `educationalDescription`, `studentNickname`, `studentName`, `studentSurname` |
 | `SHOP_ITEM_ADDED` | Student | `message`, `itemId`, `itemName`, `basePrice`, `price`, `storyDescription`, `educationalDescription` |
-| `LIVES_CHANGED` | Student | `message`, `delta`, `lives` |
-| `CURRENCY_ADDED` | Lecturer | `message`, `amount` |
-| `RANK_UP` | Student | `message`, `rankId`, `rankName` |
-| `BADGE_EARNED` | Student | `message`, `badgeId`, `badgeName`, `rewardAmount`, optional `isSecret` (`true` for secret badges) |
-| `ACTIVITY_COMPLETED` | Student | `message`, `activityId`, `activityName`, `currency` |
-| `STUDENT_JOINED` | Lecturer | `message` |
+| `LIVES_CHANGED` | Student | `message`, `delta`, `lives`, `studentNickname`, `studentName`, `studentSurname` |
+| `CURRENCY_ADDED` | Student | `message`, `amount`, `studentNickname`, `studentName`, `studentSurname` |
+| `RANK_UP` | Student | `message`, `rankId`, `rankName`, `studentNickname`, `studentName`, `studentSurname` |
+| `INITIAL_RANK_ASSIGNED` | Student | `message`, `rankId`, `rankName`, `isInitialRank` |
+| `STUDENT_INITIAL_RANK_ASSIGNED` | Lecturer | `message`, `accountId`, `rankId`, `rankName`, `isInitialRank`, `studentNickname`, `studentName`, `studentSurname` |
+| `BADGE_EARNED` | Student | `message`, `badgeId`, `badgeName`, `rewardAmount`, optional `isSecret` (`true` for secret badges), `studentNickname`, `studentName`, `studentSurname` |
+| `STUDENT_BADGE_GRANTED` | Lecturer | `message`, `badgeId`, `badgeName`, `rewardAmount` (omitted when 0), `studentNickname`, `studentName`, `studentSurname` |
+| `STUDENT_BADGE_REVOKED` | Lecturer | `message`, `badgeId`, `badgeName`, `studentNickname`, `studentName`, `studentSurname` |
+| `ACTIVITY_COMPLETED` | Student | `message`, `activityId`, `activityName`, `currency`, `studentNickname`, `studentName`, `studentSurname` |
+| `STUDENT_JOINED` | Lecturer | `message`, `studentNickname`, `studentName`, `studentSurname` |
 | `STAGE_ADDED` | Student | `message`, `stageName` |
 | `BADGE_ADDED` | Student | `message`, `badgeId`, `badgeName` (omitted when `isSecret: true`, which sets `isSecret: true` instead) |
 | `RANK_ADDED` | Student | `message`, `rankId`, `rankName` |
@@ -1039,8 +1043,12 @@ Each item has the following fields:
     "id": 12,
     "type": "SHOP_PURCHASE",
     "date": "2026-06-08T10:00:00.000Z",
-    "value": "{\"message\":\"Kupiono przedmiot ze sklepu: Mikstura zdrowia za kwotę 50.\",\"itemId\":7,\"itemName\":\"Mikstura zdrowia\",\"price\":50,\"isExtraLife\":false,\"storyDescription\":\"Magiczny eliksir przywracający siły.\",\"educationalDescription\":\"Nagradza aktywnego uczestnika.\"}",
-    "accountId": 42
+    "value": "{\"message\":\"Kupiono przedmiot ze sklepu: Mikstura zdrowia za kwotę 50.\",\"itemId\":7,\"itemName\":\"Mikstura zdrowia\",\"price\":50,\"isExtraLife\":false,\"storyDescription\":\"Magiczny eliksir przywracający siły.\",\"educationalDescription\":\"Nagradza aktywnego uczestnika.\",\"studentNickname\":\"Ania\",\"studentName\":\"Anna\",\"studentSurname\":\"Nowak\"}",
+    "accountId": 42,
+    "isRead": false,
+    "studentNickname": "Ania",
+    "studentName": "Anna",
+    "studentSurname": "Nowak"
   }
 ]
 ```
@@ -1064,7 +1072,7 @@ Requires `SUPER` role or ownership of the group (`teacherAccountId`).
 | ------ | ----------- |
 | `X-Browser-ID` | Browser binding ID for the strong session. |
 
-**Response:** `200 OK` with JSON array of backlog items (same structure as student backlog above).
+**Response:** `200 OK` with JSON array of backlog items (same structure as student backlog above, enriched for lecturers/admins with optional `studentNickname`, `studentName`, and `studentSurname` both as top-level fields and merged into JSON `value` payloads for both new and historical entries).
 
 ---
 
@@ -1205,7 +1213,7 @@ Manage activities within stages. Each activity belongs to a stage and has curren
 | `statusCode` | integer | `200` on success; `403` if not authorized; `400` if request JSON or field values are invalid. |
 | `method` | string | Echoes the requested method (or `post` when `method` is missing/invalid). |
 | `activity` | integer | For `post`/`modify`: activity DB id (positive); for `remove`: the removed id; for `retrieve`: count of activities returned. Error codes (negative): `-1` = creation failed, `-2` = not authorized, `-3` = not found, `-4` = stage not found, `-5` = invalid request. |
-| `activities` | array (optional) | For `retrieve`: array of `{ id, stageId, name, currency, educationalDescription, storyDescription }` (DB ids). |
+| `activities` | array (optional) | For `retrieve`: array of `{ id, stageId, name, currency, completionCount, educationalDescription, storyDescription, isVisible, completedAt, isCompleted }`. `completionCount` is the number of distinct accounts with a backlog row. `completedAt` is the signed-in user's latest dated completion (`analytics.activity_backlog.date`) as ISO-8601, or `null` when that user has no dated row. An empty or invalid date is ignored. `isCompleted` is `true` only when `completedAt` is present. |
 
 All responses use this flat JSON shape only (no Nest `message` / `error` fields).
 
@@ -1250,8 +1258,8 @@ Content-Type: application/json
   "method": "retrieve",
   "activity": 2,
   "activities": [
-    { "id": 1, "stageId": 1, "name": "Quiz 1", "currency": 100, "educationalDescription": "Test your knowledge", "storyDescription": "The hero faces a challenge" },
-    { "id": 2, "stageId": 1, "name": "Assignment 1", "currency": 50, "educationalDescription": "Practice problems", "storyDescription": "Training montage" }
+    { "id": 1, "stageId": 1, "name": "Quiz 1", "currency": 100, "completionCount": 3, "educationalDescription": "Test your knowledge", "storyDescription": "The hero faces a challenge", "isVisible": true, "completedAt": "2026-11-05T14:30:00.000Z", "isCompleted": true },
+    { "id": 2, "stageId": 1, "name": "Assignment 1", "currency": 50, "completionCount": 0, "educationalDescription": "Practice problems", "storyDescription": "Training montage", "isVisible": true, "completedAt": null, "isCompleted": false }
   ]
 }
 ```
