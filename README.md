@@ -103,3 +103,8 @@ Uruchomienie testów e2e:
 ```bash
 docker compose -f docker-compose.test.yml up --build --abort-on-container-exit
 ```
+
+## Branches and deployment / Gałęzie i wdrażanie
+
+- `developer` → playground (`:developer`), `main` → production (`:stable`, manual deploy, client consent required).
+- Details / Szczegóły: [CONTRIBUTING.en.md](CONTRIBUTING.en.md) · [CONTRIBUTING.pl.md](CONTRIBUTING.pl.md)
