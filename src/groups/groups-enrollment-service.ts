@@ -78,7 +78,12 @@ export class GroupsEnrollmentService {
     @InjectRepository(StudentStatsEntity)
     private readonly studentStatsRepository: Repository<StudentStatsEntity>) {}
 
-  private async groupBelongsToStudentOrganization(
+  /**
+   * True when the student account and the group teacher account share an organization.
+   * False when the group is missing or the organizations differ
+   * (`ENROLL_RESULT_GROUP_NOT_FOUND` from {@link enrollStudentById}).
+   */
+  async groupBelongsToStudentOrganization(
     groupId: number,
     studentAccountId: number,
   ): Promise<boolean> {

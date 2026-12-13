@@ -15,3 +15,12 @@ export const SAML_LOGIN_THROTTLE_LIMIT = 15;
 
 /** Max `POST /api/login/magic-link/request` calls per window per client IP. */
 export const MAGIC_LINK_REQUEST_THROTTLE_LIMIT = 5;
+
+/** Max `GET /api/join/:token` previews per window per client IP. */
+export const JOIN_TOKEN_PREVIEW_THROTTLE_LIMIT = 30;
+
+/** Max `POST /api/join/:token` confirms per window per client IP. */
+export const JOIN_TOKEN_CONFIRM_THROTTLE_LIMIT = 10;
+
+/** Max `POST /api/groups/:groupId/join-tokens` creates per window per client IP. */
+export const JOIN_TOKEN_CREATE_THROTTLE_LIMIT = 20;

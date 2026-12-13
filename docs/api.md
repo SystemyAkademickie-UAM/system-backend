@@ -858,6 +858,60 @@ On success, increments `useCount` when the code has `maxUses` set (unless the st
 
 ---
 
+## QR join tokens
+
+Fast enrollment into one group via an opaque token. This path does **not** use `education.enrollment_codes` or `GET /api/groups/:groupId/invite`. The SPA builds the link as `<origin>/join/<token>` from `window.location.origin` (example: `https://app.example.test/join/<token>`). Tokens are stored in **`education.group_join_tokens`**. `expiresAt: null` means the token **never expires** (it can still be revoked and still obeys `maxUses`). Logs record the token **id** only, never the token string. Teacher actions are not written to the backlog.
+
+`groupId` in teacher URLs is the public id (internal id + 100000). Preview `group.id` and confirm `groupId` are public ids too.
+
+**Teacher authorization:** signed-in group owner, organization administrator, or superadmin (`GroupAuthorizationService`). Another lecturer receives **403**.
+
+**Student authorization:** any signed-in session. No session → **401** and no group fields. Anonymous callers learn nothing about the group.
+
+| Endpoint | Method | Description |
+| -------- | ------ | ----------- |
+| `/api/groups/:groupId/join-tokens` | `POST` | Create a token (`201`). |
+| `/api/groups/:groupId/join-tokens` | `GET` | List tokens for the group, newest first. |
+| `/api/groups/:groupId/join-tokens/:tokenId` | `DELETE` | Revoke (`204`). Idempotent. **404** `{ "code": "not_found" }` when the id is not in that group. |
+| `/api/join/:token` | `GET` | Preview for a signed-in user. |
+| `/api/join/:token` | `POST` | Confirm enrollment. |
+
+**Create body**
+
+| Field | Rules |
+| ----- | ----- |
+| `ttlMinutes` | Omitted → **1440** (24 h). Integer **5…525600** → that many minutes (presets send 1440 and 4320). Explicit `null` → never expires. `0`, negatives, `> 525600`, non-integers, and strings → **400**. |
+| `maxUses` | Omitted or `null` → unlimited. Positive integer otherwise. `0` and non-integers → **400**. |
+| `label` | Optional string, at most 100 characters. |
+
+**Create `201` body:** `id`, `token`, `expiresAt` (ISO-8601 or `null`), `neverExpires`, `maxUses`, `useCount`, `label`, `createdAt` (ISO-8601).
+
+**409** when the group already has **20 active** tokens. Active means not revoked, not exhausted (`maxUses` is null or `useCount < maxUses`), and not expired (`expiresAt` is null or still in the future). Never-expiring tokens count toward the cap. Expired and revoked tokens do not.
+
+**List item:** the create fields plus `status`: `active` | `expired` | `revoked` | `exhausted`. Priority: revoked, then expired (only when `expiresAt` is non-null and due; null is never `expired`), then exhausted, else `active`.
+
+**Rate limits** (per client IP, 60-second window): create **20**, preview **30**, confirm **10**.
+
+**Preview and confirm machine codes**
+
+The `:token` path must match `^[A-Za-z0-9_-]{20,128}$`. Anything else is **404** `{ "code": "not_found" }` and is not queried.
+
+| HTTP | `code` | When |
+| ---- | ------ | ---- |
+| 200 | `ready` | Preview of a usable token. Body also has `group` (`id`, `name`, `lecturerName`) and `expiresAt` (ISO-8601 or `null`). |
+| 200 | `already_member` | Student is already enrolled. Same `group` and `expiresAt`. Confirm does **not** consume a use. |
+| 200 | `enrolled` | Confirm succeeded. Body: `groupId` (public), `enrollmentId`. |
+| 403 | `not_student` | Session is not a student in an organization. |
+| 403 | `wrong_organization` | Student organization differs from the group teacher's. |
+| 404 | `not_found` | Unknown token, malformed token, or the group is gone. |
+| 410 | `expired` | `expiresAt` is set and due. |
+| 410 | `revoked` | `revokedAt` is set (including a never-expiring token). |
+| 410 | `exhausted` | `useCount` has reached `maxUses`. |
+
+Confirm claims a use with one `UPDATE` (`revoked_at` null, `expires_at` null or in the future, `max_uses` null or `use_count` still below the cap, and no enrollment row for that student) and only then calls `GroupsEnrollmentService.enrollStudentById`. A negative enrollment id releases the use. Two parallel confirms by the same student produce one enrollment and at most one consumed use.
+
+---
+
 ## Group student profile (student)
 
 Retrieves student statistics (lives, currency, icons) scoped to a specific group enrollment.
