@@ -46,6 +46,12 @@ export const AUTH_ORGANIZATION_ADDRESS_COUNTRY_MAX_LENGTH = 2;
 /** Max length for `education.enrollment_codes.code`. */
 export const EDUCATION_ENROLLMENT_CODE_MAX_LENGTH = 10;
 
+/** Max length for `education.group_join_tokens.token` (base64url of 32 bytes is 43). */
+export const EDUCATION_GROUP_JOIN_TOKEN_MAX_LENGTH = 64;
+
+/** Max length for `education.group_join_tokens.label`. */
+export const EDUCATION_GROUP_JOIN_TOKEN_LABEL_MAX_LENGTH = 100;
+
 /** Max length for `education.groups.name`. */
 export const EDUCATION_GROUP_NAME_MAX_LENGTH = 255;
 
