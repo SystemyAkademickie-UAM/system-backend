@@ -11,6 +11,7 @@ import {
   BACKUP_FILE_EXTENSION,
   BACKUP_MANUAL_WARNING_DAYS_ENV,
   BACKUP_METADATA_FILENAME,
+  BACKUP_MIN_FREE_BYTES_ENV,
   BACKUP_RETENTION_DAYS_ENV,
   BACKUP_STORAGE_DIR_ENV,
   BACKUP_V2_MAGIC_HEADER,
@@ -367,6 +368,40 @@ describe('BackupService', () => {
       } finally {
         (service as any).isRestoreInProgress = false;
       }
+    });
+  });
+
+  describe('getScheduledBackupDiskSkipReason', () => {
+    function serviceWithMinFree(minFree: string | undefined): BackupService {
+      const config = {
+        get: jest.fn((key: string, defaultValue?: unknown) => {
+          if (key === BACKUP_STORAGE_DIR_ENV) {
+            return tempDir;
+          }
+          if (key === BACKUP_MIN_FREE_BYTES_ENV) {
+            return minFree === undefined ? defaultValue : minFree;
+          }
+          return defaultValue;
+        }),
+      } as unknown as ConfigService;
+      return new BackupService(config);
+    }
+
+    it('does not skip when BACKUP_MIN_FREE_BYTES is unset', async () => {
+      await expect(serviceWithMinFree(undefined).getScheduledBackupDiskSkipReason()).resolves.toBeNull();
+    });
+
+    it('does not skip when free space is at least the threshold', async () => {
+      await expect(serviceWithMinFree('0').getScheduledBackupDiskSkipReason()).resolves.toBeNull();
+    });
+
+    it('skips when free space is below BACKUP_MIN_FREE_BYTES', async () => {
+      const reason = await serviceWithMinFree(String(Number.MAX_SAFE_INTEGER)).getScheduledBackupDiskSkipReason();
+      expect(reason).toContain(BACKUP_MIN_FREE_BYTES_ENV);
+    });
+
+    it('ignores a non-numeric threshold and does not skip', async () => {
+      await expect(serviceWithMinFree('nope').getScheduledBackupDiskSkipReason()).resolves.toBeNull();
     });
   });
 });

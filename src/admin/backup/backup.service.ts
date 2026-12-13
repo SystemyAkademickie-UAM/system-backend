@@ -33,6 +33,7 @@ import {
   BACKUP_GZIP_LEVEL,
   BACKUP_MANUAL_WARNING_DAYS_ENV,
   BACKUP_METADATA_FILENAME,
+  BACKUP_MIN_FREE_BYTES_ENV,
   BACKUP_PASSWORD_MIN_LENGTH,
   BACKUP_PBKDF2_SALT_LENGTH,
   BACKUP_PG_RESTORE_WARNING_EXIT_CODE,
@@ -255,6 +256,48 @@ export class BackupService {
     } finally {
       this.isRestoreInProgress = false;
     }
+  }
+
+  /**
+   * Returns a reason to skip the scheduled backup when `BACKUP_MIN_FREE_BYTES`
+   * is set and the backup volume is below that free-byte threshold.
+   * Unset, blank, or invalid values keep the previous behaviour (never skip).
+   * A statfs failure does not skip the backup.
+   */
+  async getScheduledBackupDiskSkipReason(): Promise<string | null> {
+    const raw = this.configService.get<string>(BACKUP_MIN_FREE_BYTES_ENV, '');
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (trimmed === '') {
+      return null;
+    }
+    if (!/^\d+$/.test(trimmed)) {
+      this.logger.warn(
+        `Ignoring invalid ${BACKUP_MIN_FREE_BYTES_ENV}; scheduled backups keep running`,
+      );
+      return null;
+    }
+    const minFreeBytes = Number.parseInt(trimmed, 10);
+    if (!Number.isSafeInteger(minFreeBytes)) {
+      this.logger.warn(
+        `Ignoring invalid ${BACKUP_MIN_FREE_BYTES_ENV}; scheduled backups keep running`,
+      );
+      return null;
+    }
+
+    const storageDir = this.resolveStorageDir();
+    await fsPromises.mkdir(storageDir, { recursive: true });
+    let freeBytes: number;
+    try {
+      const stats = await fsPromises.statfs(storageDir);
+      freeBytes = Number(stats.bavail) * Number(stats.bsize);
+    } catch (err: unknown) {
+      this.logger.warn(`Could not stat free space on backup volume: ${String(err)}`);
+      return null;
+    }
+    if (freeBytes < minFreeBytes) {
+      return `free space ${freeBytes} bytes is below ${BACKUP_MIN_FREE_BYTES_ENV}=${minFreeBytes}`;
+    }
+    return null;
   }
 
   /**
