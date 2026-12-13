@@ -11,6 +11,7 @@ import { GroupTemplateEntity } from '../database/entities/group-template.entity'
 import { GroupTemplateFavoriteEntity } from '../database/entities/group-template-favorite.entity';
 import { PostEntity } from '../database/entities/post.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
+import { UserEntity } from '../database/entities/user.entity';
 import { GamificationModule } from '../gamification/gamification-module';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { GroupAuthorizationModule } from './group-authorization.module';
@@ -32,6 +33,8 @@ import { GroupTemplatesImportService } from './group-templates/group-templates-i
 import { ShopSchedulerService } from './shop-scheduler-service';
 import { GroupStatisticsController } from './statistics/group-statistics.controller';
 import { GroupStatisticsService } from './statistics/group-statistics.service';
+import { JoinByTokenController, GroupJoinTokensController } from './join-tokens/join-tokens.controller';
+import { JoinTokensService } from './join-tokens/join-tokens.service';
 
 @Module({
   imports: [
@@ -45,6 +48,7 @@ import { GroupStatisticsService } from './statistics/group-statistics.service';
       StudentStatsEntity,
       GroupTemplateEntity,
       GroupTemplateFavoriteEntity,
+      UserEntity,
     ]),
     AuthTokenSessionModule,
     UserRolesModule,
@@ -60,6 +64,8 @@ import { GroupStatisticsService } from './statistics/group-statistics.service';
     GroupTemplatesController,
     GroupTemplatesCrudController,
     GroupStatisticsController,
+    GroupJoinTokensController,
+    JoinByTokenController,
   ],
   providers: [
     GroupsService,
@@ -72,6 +78,7 @@ import { GroupStatisticsService } from './statistics/group-statistics.service';
     GroupTemplatesCrudService,
     ShopSchedulerService,
     GroupStatisticsService,
+    JoinTokensService,
   ],
 })
 export class GroupsModule {}
