@@ -1,9 +1,13 @@
-import { API_TOKEN_HMAC_SECRET_MIN_LENGTH } from './constants/api-token-constants';
 import {
   BACKUP_ENCRYPTION_KEY_ENV,
   BACKUP_ENCRYPTION_KEY_MIN_LENGTH,
 } from './constants/backup-constants';
 import { SAML_JWT_SECRET_MIN_LENGTH } from './constants/saml-constants';
+import {
+  SESSION_HMAC_SECRET_ENV_KEY,
+  SESSION_HMAC_SECRET_LEGACY_ENV_KEY,
+  SESSION_HMAC_SECRET_MIN_LENGTH,
+} from './constants/session-constants';
 
 const DATABASE_ENV_KEYS = [
   'DATABASE_HOST',
@@ -47,16 +51,34 @@ function collectMissingStringKeys(keys: readonly string[]): string[] {
   return missing;
 }
 
+const HMAC_SECRET_NAMES = `${SESSION_HMAC_SECRET_ENV_KEY} or ${SESSION_HMAC_SECRET_LEGACY_ENV_KEY}`;
+
+/**
+ * Production accepts either secret. `SESSION_HMAC_SECRET` wins when both are set.
+ * The minimum length applies to whichever value is used.
+ */
+function resolveProductionHmacSecret(): string | null {
+  const primary = process.env[SESSION_HMAC_SECRET_ENV_KEY];
+  if (isNonEmptyString(primary)) {
+    return primary.trim();
+  }
+  const legacy = process.env[SESSION_HMAC_SECRET_LEGACY_ENV_KEY];
+  if (isNonEmptyString(legacy)) {
+    return legacy.trim();
+  }
+  return null;
+}
+
 function collectProductionApiTokenIssues(): string[] {
   if (process.env.NODE_ENV !== 'production') {
     return [];
   }
-  const secret = process.env.API_TOKEN_HMAC_SECRET;
-  if (!isNonEmptyString(secret)) {
-    return ['API_TOKEN_HMAC_SECRET'];
+  const secret = resolveProductionHmacSecret();
+  if (secret === null) {
+    return [HMAC_SECRET_NAMES];
   }
-  if (secret.trim().length < API_TOKEN_HMAC_SECRET_MIN_LENGTH) {
-    return [`API_TOKEN_HMAC_SECRET (min ${API_TOKEN_HMAC_SECRET_MIN_LENGTH} characters in production)`];
+  if (secret.length < SESSION_HMAC_SECRET_MIN_LENGTH) {
+    return [`${HMAC_SECRET_NAMES} (min ${SESSION_HMAC_SECRET_MIN_LENGTH} characters in production)`];
   }
   return [];
 }

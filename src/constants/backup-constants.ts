@@ -28,6 +28,13 @@ export const BACKUP_PG_RESTORE_WARNING_EXIT_CODE = 1;
 /** Environment variable for automated backup directory. */
 export const BACKUP_STORAGE_DIR_ENV = 'BACKUP_STORAGE_DIR';
 
+/**
+ * When set to a non-negative integer, the scheduler skips a due backup if the
+ * backup volume has fewer free bytes. Unset keeps the previous behaviour.
+ * Manual backups are not affected.
+ */
+export const BACKUP_MIN_FREE_BYTES_ENV = 'BACKUP_MIN_FREE_BYTES';
+
 /** Default directory for automated backups on the host/container. */
 export const BACKUP_DEFAULT_STORAGE_DIR = './storage/backups';
 

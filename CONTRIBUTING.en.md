@@ -29,7 +29,7 @@
 4. A hotfix has exactly one PR into `main`, followed immediately by a PR `main → developer`.
 5. Update shared branches with `git merge`, not `rebase`.
 6. Every PR must pass the `CI / test-and-build` check.
-7. Database migrations only **add** (new tables, columns, indexes). Never edit a migration that has already been merged, and never drop or rename anything without agreeing on it with the team.
+7. Database migrations only **add** (new tables, columns, indexes). Never edit a migration that has already been merged, and never drop or rename anything without agreeing on it with the team. CI job `test-and-build` runs `scripts/check-migrations-additive.mjs` and rejects a new or edited migration whose `up()` SQL contains `DROP TABLE`, `DROP COLUMN`, `RENAME`, `ALTER COLUMN … TYPE`, `TRUNCATE`, or `DELETE FROM` without `WHERE`, unless the file contains `// allow-destructive: <reason>`.
 8. New migrations are named `<Name>00000000000NN` with the next sequential number (the next one is **0044**); use `npm run migration:new -- <slug>`. Never use `Date.now()` or other timestamps.
 
 ## Quick commands
