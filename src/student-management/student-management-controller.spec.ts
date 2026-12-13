@@ -1,3 +1,4 @@
+import { BadRequestException, ForbiddenException, NotFoundException, ParseEnumPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request, Response } from 'express';
 
@@ -55,5 +56,63 @@ describe('StudentManagementController gamification reports', () => {
     const response = { setHeader: jest.fn() } as unknown as Response;
     await controller.getShopReport(100007, GroupReportFormat.Json, ShopReportDetailFlag.On, request, response);
     expect(reports.getGroupShopReport).toHaveBeenCalledWith(request, 7, true);
+  });
+
+  it('returns 403 on both report endpoints when the session is a student', async () => {
+    const response = { setHeader: jest.fn() } as unknown as Response;
+    reports.getGroupGamificationReport.mockRejectedValue(new ForbiddenException('Not authorized'));
+    reports.getGroupShopReport.mockRejectedValue(new ForbiddenException('Not authorized'));
+    await expect(
+      controller.getGamificationReport(100007, undefined, request, response),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      controller.getShopReport(100007, undefined, undefined, request, response),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('returns 404 on both report endpoints when the group is unknown', async () => {
+    const response = { setHeader: jest.fn() } as unknown as Response;
+    reports.getGroupGamificationReport.mockRejectedValue(new NotFoundException('Group 7 not found'));
+    reports.getGroupShopReport.mockRejectedValue(new NotFoundException('Group 7 not found'));
+    await expect(
+      controller.getGamificationReport(100007, undefined, request, response),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      controller.getShopReport(100007, undefined, undefined, request, response),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('StudentManagementController report query pipes', () => {
+  const formatMeta = { type: 'query' as const, metatype: String, data: 'format' };
+  const detailMeta = { type: 'query' as const, metatype: String, data: 'detail' };
+  const formatPipe = new ParseEnumPipe(GroupReportFormat, { optional: true });
+  const detailPipe = new ParseEnumPipe(ShopReportDetailFlag, { optional: true });
+
+  function transformFormat(value: string): Promise<unknown> {
+    return (formatPipe as unknown as { transform: (input: string, meta: typeof formatMeta) => Promise<unknown> })
+      .transform(value, formatMeta);
+  }
+
+  function transformDetail(value: string): Promise<unknown> {
+    return (detailPipe as unknown as { transform: (input: string, meta: typeof detailMeta) => Promise<unknown> })
+      .transform(value, detailMeta);
+  }
+
+  it('returns 400 for a bad format on both report endpoints', async () => {
+    await expect(transformFormat('xlsx')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(transformFormat('pdf')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('returns 400 for a bad detail on the shop report', async () => {
+    await expect(transformDetail('2')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(transformDetail('true')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('accepts json/csv and detail 0/1', async () => {
+    await expect(transformFormat('json')).resolves.toBe(GroupReportFormat.Json);
+    await expect(transformFormat('csv')).resolves.toBe(GroupReportFormat.Csv);
+    await expect(transformDetail('0')).resolves.toBe(ShopReportDetailFlag.Off);
+    await expect(transformDetail('1')).resolves.toBe(ShopReportDetailFlag.On);
   });
 });
