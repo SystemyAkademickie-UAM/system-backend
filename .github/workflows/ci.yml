@@ -42,12 +42,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Use Node.js 24.14.1
         uses: actions/setup-node@v4
         with:
           node-version: '24.14.1'
           cache: npm
+
+      - name: Check migrations are additive
+        run: node scripts/check-migrations-additive.mjs
 
       - name: Use npm 11.11.0
         run: npm install -g npm@11.11.0
