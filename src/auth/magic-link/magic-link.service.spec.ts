@@ -135,15 +135,15 @@ describe('MagicLinkService', () => {
     magicLinkTokenRepository.findOne.mockResolvedValue(null);
     const playgroundRequest = {
       headers: {
-        origin: 'https://maq.projektstudencki.pl',
-        'x-forwarded-host': 'maq.projektstudencki.pl',
+        origin: 'https://app.example.test',
+        'x-forwarded-host': 'app.example.test',
         'x-forwarded-proto': 'https',
       },
     } as unknown as Request;
     await service.requestMagicLink('player@example.com', clientOrgId, playgroundRequest);
     expect(magicLinkEmailService.sendMagicLinkEmail).toHaveBeenCalledWith(
       'player@example.com',
-      expect.stringMatching(/^https:\/\/maq\.projektstudencki\.pl\/login\/magic\?token=/),
+      expect.stringMatching(/^https:\/\/app\.example\.test\/login\/magic\?token=/),
     );
   });
 
