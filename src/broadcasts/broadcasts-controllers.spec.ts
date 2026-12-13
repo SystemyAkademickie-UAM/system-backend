@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { PATH_METADATA } from '@nestjs/common/constants';
 import { Test, TestingModule } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -58,6 +59,12 @@ describe('Broadcasts Controllers', () => {
   });
 
   describe('AdminBroadcastsController', () => {
+    it('maps only to admin/broadcasts', () => {
+      expect(Reflect.getMetadata(PATH_METADATA, AdminBroadcastsController)).toBe(
+        'admin/broadcasts',
+      );
+    });
+
     it('creates broadcast after verifying superadmin', async () => {
       (broadcastsService.createBroadcast as jest.Mock).mockResolvedValue({ id: 1, title: 'T' });
       const res = await adminController.create(mockRequest, { title: 'T', content: 'C' });
