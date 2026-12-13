@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
 import { EnrollmentCodeEntity } from '../database/entities/enrollment-code.entity';
+import { GroupJoinTokenEntity } from '../database/entities/group-join-token.entity';
 import { AccountEntity } from '../database/entities/account.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -39,6 +40,7 @@ import { GroupStatisticsService } from './statistics/group-statistics.service';
       AccountEntity,
       EnrollmentEntity,
       EnrollmentCodeEntity,
+      GroupJoinTokenEntity,
       PostEntity,
       StudentStatsEntity,
       GroupTemplateEntity,
