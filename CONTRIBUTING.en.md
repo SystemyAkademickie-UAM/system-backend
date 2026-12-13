@@ -30,6 +30,7 @@
 5. Update shared branches with `git merge`, not `rebase`.
 6. Every PR must pass the `CI / test-and-build` check.
 7. Database migrations only **add** (new tables, columns, indexes). Never edit a migration that has already been merged, and never drop or rename anything without agreeing on it with the team.
+8. New migrations are named `<Name>00000000000NN` with the next sequential number (the next one is **0044**); use `npm run migration:new -- <slug>`. Never use `Date.now()` or other timestamps.
 
 ## Quick commands
 
