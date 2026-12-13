@@ -29,7 +29,7 @@
 4. Hotfix ma dokładnie jeden PR do `main`, a zaraz po nim PR `main → developer`.
 5. Wspólne gałęzie aktualizujemy przez `git merge`, nie `rebase`.
 6. Każdy PR musi przejść check `CI / test-and-build`.
-7. Migracje bazy danych tylko **dodają** (nowe tabele, kolumny, indeksy). Nie edytujemy migracji, która jest już zmergowana, i niczego nie usuwamy ani nie zmieniamy nazw bez uzgodnienia z zespołem.
+7. Migracje bazy danych tylko **dodają** (nowe tabele, kolumny, indeksy). Nie edytujemy migracji, która jest już zmergowana, i niczego nie usuwamy ani nie zmieniamy nazw bez uzgodnienia z zespołem. Job CI `test-and-build` uruchamia `scripts/check-migrations-additive.mjs` i odrzuca nową lub zmienioną migrację, której SQL w `up()` zawiera `DROP TABLE`, `DROP COLUMN`, `RENAME`, `ALTER COLUMN … TYPE`, `TRUNCATE` albo `DELETE FROM` bez `WHERE`, chyba że plik zawiera `// allow-destructive: <powód>`.
 8. Nowe migracje nazywamy `<Nazwa>00000000000NN` z kolejnym numerem (następny to **0044**); używaj `npm run migration:new -- <slug>`. Nigdy `Date.now()` ani innych znaczników czasu.
 
 ## Szybkie komendy
