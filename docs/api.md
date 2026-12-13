@@ -435,10 +435,10 @@ Downloads a report restricted to a single stage. Rows = all students, Columns = 
 Downloads a flat report for a single student. Columns: `Student;Stage;Activity;Completed`.
 
 **Endpoint:** `GET /api/groups/:groupId/reports/gamification?format=json|csv`
-Whole-group gamification report. Default `format=json`. `format=csv` downloads `report-gamification-<groupId>.csv` (`;`, UTF-8 BOM). See the later "CSV Reports (lecturer)" section for the column list and auth.
+Whole-group gamification report. Default `format=json`. `format=csv` downloads `report-gamification-<groupId>.csv` (`;`, UTF-8 BOM). JSON example, field notes and CSV columns: **Group gamification report** in the later CSV Reports section.
 
 **Endpoint:** `GET /api/groups/:groupId/reports/shop?format=json|csv&detail=0|1`
-Group shop report. `detail=1` adds the purchase log. CSV filename `report-shop-<groupId>.csv`.
+Group shop report. `detail=1` adds the purchase log. CSV filename `report-shop-<groupId>.csv`. JSON example, field notes and CSV columns: **Group shop report** in the later CSV Reports section.
 
 ---
 
@@ -1610,7 +1610,7 @@ Downloads a flat report for a single student.
 
 **Query:** `format=json` (default) or `format=csv`. Any other value is `400`. Unknown group is `404`. Anyone else is `403`.
 
-JSON `group.id` is the public group id. `activities[]` is the column dictionary, including hidden activities (`isVisible: false`). Each student has `activities.items[]` keyed by `activityId` with `status` `completed` or `not_completed`, `completedAt`, and `reward`. There is no score column. `livesLost` is the sum of negative `LIVES_CHANGED` deltas. Secret badges are returned unmasked. `items.owned` is current inventory. `items.purchased` and `items.usedHistory` come from `SHOP_PURCHASE` and `ITEM_USED` backlog events. An extra-life purchase is listed under purchased and has owned quantity 0.
+JSON `group.id` is the **public** group id. Each student's `accountId` is the **internal** account id (not the public group id). `activities[]` is the column dictionary, including hidden activities (`isVisible: false`). Each student has `activities.items[]` keyed by `activityId` with `status` `completed` or `not_completed`, `completedAt`, and `reward`. There is no score column. `livesLost` is the sum of negative `LIVES_CHANGED` deltas. Secret badges are returned **unmasked** for the teacher. A student without a `student_stats` row is included with zero currency/earned and the group's starting lives. `items.owned` is current inventory. `items.purchased` and `items.usedHistory` come from `SHOP_PURCHASE` and `ITEM_USED` backlog events. An extra-life purchase is listed under purchased and has owned quantity 0. Malformed backlog JSON is skipped or treated as empty fields, never 500.
 
 ```json
 {
@@ -1649,7 +1649,36 @@ CSV is one row per student: `Student;Nickname;Rank;Currency;TotalEarned;Lives`, 
 
 **Query:** `format=json|csv` and `detail=0|1` (default `0`). `detail=1` adds `purchases[]` (`at`, `accountId`, `student`, `itemId`, `itemName`, `price`). For CSV, `detail=1` downloads that log instead of the item table.
 
-Each item has `itemId`, `name`, `categories`, `isExtraLife`, `isPublished`, `listed`, `basePrice`, `minPrice`, `stockQuantity` (`null` means unlimited), `perStudentLimit`, `purchasedCount`, `usedCount`, `ownedNow`, `revenue`, `buyers`, `lastPurchaseAt`. A backlog item whose catalog row was deleted is kept with `listed: false`. `totals` has `purchases`, `uses`, `revenue`, `distinctBuyers`, `itemsListed`, `itemsNeverBought`.
+Each item has `itemId`, `name`, `categories`, `isExtraLife`, `isPublished`, `listed`, `basePrice`, `minPrice`, `stockQuantity` (`null` means unlimited), `perStudentLimit`, `purchasedCount`, `usedCount`, `ownedNow`, `revenue`, `buyers`, `lastPurchaseAt`. A backlog item whose catalog row was deleted is kept with `listed: false`. `totals` has `purchases`, `uses`, `revenue`, `distinctBuyers`, `itemsListed`, `itemsNeverBought`. `group.id` is the public group id. Purchase-log `accountId` is the internal student account id.
+
+```json
+{
+  "generatedAt": "2026-12-10T18:00:00.000Z",
+  "group": { "id": 100007, "name": "Quest Group", "shopOpen": true },
+  "items": [{
+    "itemId": 4,
+    "name": "Potion",
+    "categories": ["Boosts"],
+    "isExtraLife": false,
+    "isPublished": true,
+    "listed": true,
+    "basePrice": 10,
+    "minPrice": 2,
+    "stockQuantity": 5,
+    "perStudentLimit": 1,
+    "purchasedCount": 1,
+    "usedCount": 1,
+    "ownedNow": 2,
+    "revenue": 12,
+    "buyers": 1,
+    "lastPurchaseAt": "2026-12-02T10:00:00.000Z"
+  }],
+  "totals": { "purchases": 1, "uses": 1, "revenue": 12, "distinctBuyers": 1, "itemsListed": 1, "itemsNeverBought": 0 },
+  "purchases": [{ "at": "2026-12-02T10:00:00.000Z", "accountId": 11, "student": "Kowalski Jan", "itemId": 4, "itemName": "Potion", "price": 12 }]
+}
+```
+
+Item-table CSV (`detail=0`): `ItemId;Name;Categories;IsExtraLife;IsPublished;Listed;BasePrice;MinPrice;StockQuantity;PerStudentLimit;PurchasedCount;UsedCount;OwnedNow;Revenue;Buyers;LastPurchaseAt`. Purchase-log CSV (`detail=1`): `At;AccountId;Student;ItemId;ItemName;Price`. Both use `;`, UTF-8 BOM, and formula-injection guards.
 
 ---
 
