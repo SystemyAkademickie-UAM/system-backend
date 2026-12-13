@@ -71,3 +71,65 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  migrations-fresh-db:
+    runs-on: ubuntu-latest
+
+    # Fresh-DB check: credentials are the same CI-only dummy values as test-and-build
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci_test_user
+          POSTGRES_PASSWORD: ci_test_pass
+          POSTGRES_DB: ci_test_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: 5432
+      DATABASE_USER: ci_test_user
+      DATABASE_PASSWORD: ci_test_pass
+      DATABASE_NAME: ci_test_db
+      TYPEORM_SYNC: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 24.14.1
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.14.1'
+          cache: npm
+
+      - name: Use npm 11.11.0
+        run: npm install -g npm@11.11.0
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Load maq.sql baseline
+        run: |
+          grep -vE '^\\(un)?restrict' maq.sql | PGPASSWORD=ci_test_pass psql -h 127.0.0.1 -U ci_test_user -d ci_test_db -v ON_ERROR_STOP=1
+
+      - name: Run TypeORM migrations
+        run: npm run migrate:dist
+
+      - name: Fail if any migration is still pending
+        run: |
+          SHOW_OUTPUT="$(node ./node_modules/typeorm/cli.js migration:show -d ./dist/database/data-source.js)"
+          printf '%s\n' "$SHOW_OUTPUT"
+          if printf '%s\n' "$SHOW_OUTPUT" | grep -q '\[ \]'; then
+            echo "Pending migrations remain after migrate:dist"
+            exit 1
+          fi

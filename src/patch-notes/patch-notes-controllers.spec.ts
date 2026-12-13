@@ -1,6 +1,9 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, RequestMethod, UnauthorizedException } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import type { Request, Response } from 'express';
 
+import { AdminDocumentsController } from '../documents/admin-documents-controller';
+import { DocumentsController } from '../documents/documents-controller';
 import { AdminPatchNotesController } from './admin-patch-notes-controller';
 import type { PatchNotesAccessService } from './patch-notes-access-service';
 import { PatchNotesController } from './patch-notes-controller';
@@ -43,6 +46,22 @@ describe('PatchNotes controllers', () => {
   });
 
   describe('AdminPatchNotesController', () => {
+    it('maps only to admin/patch-notes so documents routes stay on documents controllers', () => {
+      expect(Reflect.getMetadata(PATH_METADATA, AdminPatchNotesController)).toBe(
+        'admin/patch-notes',
+      );
+      expect(Reflect.getMetadata(PATH_METADATA, DocumentsController)).toBe('documents');
+      expect(Reflect.getMetadata(PATH_METADATA, AdminDocumentsController)).toBe(
+        'admin/documents',
+      );
+      expect(Reflect.getMetadata(METHOD_METADATA, adminController.upload)).toBe(
+        RequestMethod.POST,
+      );
+      expect(Reflect.getMetadata(METHOD_METADATA, adminController.delete)).toBe(
+        RequestMethod.DELETE,
+      );
+    });
+
     it('uploads patch note when caller is super admin', async () => {
       mockAccessService.resolveSuperAdminUserId.mockResolvedValue(1);
       const expectedResponse = {
