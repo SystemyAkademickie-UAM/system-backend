@@ -189,7 +189,7 @@ A group counts toward adoption when it has at least `minStudents` enrollments (d
 
 ## Login (opaque API bearer issuance)
 
-Issues a **plaintext** opaque bearer token. Clients send it back as the **`maq_auth`** HTTP-only cookie (browsers, automatic) **or** an **`Authorization: Bearer <token>`** header (non-browser API clients). The token is **never** read from the URL query string. The server persists only **`hex(HMAC-SHA256(API_TOKEN_HMAC_SECRET, plaintext))`** in Postgres **`autoryzacja.tokens.token_hmac`** plus **`user_id`**, **`browser_uuid`** (**PostgreSQL `uuid`** — clients MUST send an RFC 4122 UUID in **`X-Browser-ID`**), **`created_at`**, **`expired_at`** — recovering the plaintext from the database digest is intentionally infeasible without brute-forcing candidate tokens offline.
+Issues a **plaintext** opaque bearer token. Clients send it back as the **`maq_auth`** HTTP-only cookie (browsers, automatic) **or** an **`Authorization: Bearer <token>`** header (non-browser API clients). The token is **never** read from the URL query string. The server persists only **`hex(HMAC-SHA256(SESSION_HMAC_SECRET, plaintext))`** (`API_TOKEN_HMAC_SECRET` is the legacy alias) in Postgres **`autoryzacja.tokens.token_hmac`** plus **`user_id`**, **`browser_uuid`** (**PostgreSQL `uuid`** — clients MUST send an RFC 4122 UUID in **`X-Browser-ID`**), **`created_at`**, **`expired_at`** — recovering the plaintext from the database digest is intentionally infeasible without brute-forcing candidate tokens offline.
 
 **Prerequisite (legacy exchange path):** authenticate via **SAML** so the browser holds HTTP-only **`saml_session`**, then call this endpoint to mint **`maq_auth`**. When ACS receives a valid **`browserId`** in RelayState, it mints **`maq_auth`** directly and the SPA can skip this call.
 
@@ -220,7 +220,7 @@ Optional JSON is **reserved for future email/password provisioning** — omit th
 
 Rotate previous rows for `(user_id, browser_uuid)` on each issuance (single active bearer per browser install).
 
-Configure **`API_TOKEN_HMAC_SECRET`** (≥ 32 ASCII characters in **`NODE_ENV=production`**), **`API_TOKEN_IDLE_TIMEOUT_SECONDS`** (sliding idle, default 24 min), and **`API_TOKEN_ABSOLUTE_MAX_SECONDS`** (absolute cap, default 8 h).
+Configure **`SESSION_HMAC_SECRET`** (≥ 32 ASCII characters in **`NODE_ENV=production`**; **`API_TOKEN_HMAC_SECRET`** is the legacy alias and is still accepted when the current name is unset), **`API_TOKEN_IDLE_TIMEOUT_SECONDS`** (sliding idle, default 24 min), and **`API_TOKEN_ABSOLUTE_MAX_SECONDS`** (absolute cap, default 8 h).
 
 **Session lifetime:** `maq_auth` and `saml_session` are **session cookies** (no `Max-Age`) — dropped on browser close. Server-side `expired_at` is the source of truth: a sliding idle window is refreshed on each authenticated request, never past the absolute cap measured from `created_at`. After idle expiry or the cap, the token is rejected and the user must re-authenticate.
 
