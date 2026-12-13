@@ -8,14 +8,14 @@ describe('resolveMagicLinkVerifyBaseUrl', () => {
     const actualUrl = resolveMagicLinkVerifyBaseUrl(
       {
         headers: {
-          origin: 'https://maq.projektstudencki.pl',
-          'x-forwarded-host': 'maq.projektstudencki.pl',
+          origin: 'https://app.example.test',
+          'x-forwarded-host': 'app.example.test',
           'x-forwarded-proto': 'https',
         },
       },
       envFallback,
     );
-    expect(actualUrl).toBe(`https://maq.projektstudencki.pl${MAGIC_LINK_VERIFY_PATH}`);
+    expect(actualUrl).toBe(`https://app.example.test${MAGIC_LINK_VERIFY_PATH}`);
   });
 
   it('uses the WMI origin when that host requested the link', () => {

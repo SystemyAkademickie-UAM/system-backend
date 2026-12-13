@@ -60,4 +60,4 @@ On container start, the `Dockerfile` `CMD` runs pending TypeORM migrations (`npm
 
 ## CORS
 
-`CORS_ORIGIN` is a comma-separated list of allowed `Origin` values (no trailing slash). If unset, defaults include `http://maq.projektstudencki.pl`, `http://localhost:3000`, and `http://127.0.0.1:3000`. Add `https://maq.projektstudencki.pl` when the UI is served over HTTPS only.
+`CORS_ORIGIN` is a comma-separated list of allowed `Origin` values (no trailing slash). If unset, defaults include `http://<playground-host>`, `http://localhost:3000`, and `http://127.0.0.1:3000`. Add `https://<playground-host>` when the UI is served over HTTPS only.
