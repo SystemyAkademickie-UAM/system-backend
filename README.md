@@ -20,6 +20,7 @@ Start with **[docs/prerequisites.md](./docs/prerequisites.md)** (Node.js **24.14
 | [docs/installation.md](./docs/installation.md) | Requirements and install |
 | [docs/running.md](./docs/running.md) | Dev server, production run, tests |
 | [docs/docker.md](./docs/docker.md) | Docker image for this service |
+| [docs/backups.md](./docs/backups.md) | Automated database backups, retention, and disk use |
 | [docs/development.md](./docs/development.md) | Tooling, CI, environment variables |
 | [docs/api.md](./docs/api.md) | Requests and responses |
 | [docs/openapi.md](./docs/openapi.md) | Swagger UI at `/api/docs`, coverage, auth in Try-it-out |

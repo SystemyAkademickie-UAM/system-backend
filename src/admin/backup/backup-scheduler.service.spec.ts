@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+
 import { BackupSchedulerService } from './backup-scheduler.service';
 import type { AutoBackupScheduleConfig, BackupFileSummary } from './backup-response-types';
 import { BackupService } from './backup.service';
@@ -21,6 +23,7 @@ describe('BackupSchedulerService', () => {
         nextRunAt: '2026-11-15T02:00:00.000Z',
       } as AutoBackupScheduleConfig),
       isAutoBackupDue: jest.fn().mockResolvedValue(true),
+      getScheduledBackupDiskSkipReason: jest.fn().mockResolvedValue(null),
     } as unknown as jest.Mocked<BackupService>;
 
     service = new BackupSchedulerService(backupService);
@@ -52,6 +55,21 @@ describe('BackupSchedulerService', () => {
       await service.handleScheduledCheck();
       expect(backupService.createAutoBackup).not.toHaveBeenCalled();
       expect(backupService.purgeOldAutoBackups).not.toHaveBeenCalled();
+    });
+
+    it('skips the scheduled backup and warns when free space is too low', async () => {
+      backupService.getScheduledBackupDiskSkipReason.mockResolvedValue(
+        'free space 1 bytes is below BACKUP_MIN_FREE_BYTES=99',
+      );
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        await service.handleScheduledCheck();
+        expect(backupService.createAutoBackup).not.toHaveBeenCalled();
+        expect(backupService.purgeOldAutoBackups).not.toHaveBeenCalled();
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringMatching(/Skipping scheduled backup/));
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
 
     it('handles backup failure gracefully without crashing', async () => {
