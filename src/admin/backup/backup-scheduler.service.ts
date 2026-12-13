@@ -46,6 +46,12 @@ export class BackupSchedulerService implements OnModuleInit {
         return;
       }
 
+      const diskSkipReason = await this.backupService.getScheduledBackupDiskSkipReason();
+      if (diskSkipReason !== null) {
+        this.logger.warn(`Skipping scheduled backup: ${diskSkipReason}`);
+        return;
+      }
+
       this.logger.log('Scheduled automated database backup is due. Starting dump...');
       const summary = await this.backupService.createAutoBackup();
       this.logger.log(

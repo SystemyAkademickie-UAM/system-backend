@@ -1,5 +1,10 @@
-import { API_TOKEN_HMAC_SECRET_MIN_LENGTH } from './constants/api-token-constants';
+import { BACKUP_ENCRYPTION_KEY_ENV } from './constants/backup-constants';
 import { SAML_JWT_SECRET_MIN_LENGTH } from './constants/saml-constants';
+import {
+  SESSION_HMAC_SECRET_ENV_KEY,
+  SESSION_HMAC_SECRET_LEGACY_ENV_KEY,
+  SESSION_HMAC_SECRET_MIN_LENGTH,
+} from './constants/session-constants';
 import {
   assertDatabaseEnv,
   assertRequiredEnv,
@@ -10,6 +15,14 @@ import {
 
 /** Non-config placeholder: tests presence checks only, not real env values. */
 const PRESENT = 'present';
+
+const LONG_SECRET = 'a'.repeat(SESSION_HMAC_SECRET_MIN_LENGTH);
+
+const HMAC_ENV_KEYS = [
+  SESSION_HMAC_SECRET_ENV_KEY,
+  SESSION_HMAC_SECRET_LEGACY_ENV_KEY,
+  BACKUP_ENCRYPTION_KEY_ENV,
+] as const;
 
 function setMinimalValidRequiredEnv(overrides: Record<string, string | undefined> = {}): void {
   for (const key of REQUIRED_STRING_ENV_KEYS) {
@@ -30,7 +43,7 @@ describe('validate-env', () => {
 
   beforeEach(() => {
     touchedKeys.clear();
-    for (const key of [...REQUIRED_STRING_ENV_KEYS, 'API_TOKEN_HMAC_SECRET']) {
+    for (const key of [...REQUIRED_STRING_ENV_KEYS, ...HMAC_ENV_KEYS]) {
       touchedKeys.add(key);
     }
   });
@@ -94,25 +107,84 @@ describe('validate-env', () => {
       expect(() => assertRequiredEnv()).toThrow(/SAML_SP_CERT_PATH/);
     });
 
-    it('requires API_TOKEN_HMAC_SECRET in production', () => {
-      setMinimalValidRequiredEnv({ NODE_ENV: 'production', API_TOKEN_HMAC_SECRET: undefined });
+    it('requires either HMAC secret in production when neither is set', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'production',
+        [SESSION_HMAC_SECRET_ENV_KEY]: undefined,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: undefined,
+      });
+      expect(() => assertRequiredEnv()).toThrow(/SESSION_HMAC_SECRET/);
       expect(() => assertRequiredEnv()).toThrow(/API_TOKEN_HMAC_SECRET/);
     });
 
-    it('requires minimum API_TOKEN_HMAC_SECRET length in production', () => {
+    it('accepts SESSION_HMAC_SECRET alone in production', () => {
       setMinimalValidRequiredEnv({
         NODE_ENV: 'production',
-        API_TOKEN_HMAC_SECRET: 'short',
+        SAML_JWT_SECRET: LONG_SECRET,
+        [BACKUP_ENCRYPTION_KEY_ENV]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_ENV_KEY]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: undefined,
+      });
+      expect(() => assertRequiredEnv()).not.toThrow();
+    });
+
+    it('accepts legacy API_TOKEN_HMAC_SECRET alone in production', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'production',
+        SAML_JWT_SECRET: LONG_SECRET,
+        [BACKUP_ENCRYPTION_KEY_ENV]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_ENV_KEY]: undefined,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: LONG_SECRET,
+      });
+      expect(() => assertRequiredEnv()).not.toThrow();
+    });
+
+    it('uses SESSION_HMAC_SECRET when both secrets are set', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'production',
+        SAML_JWT_SECRET: LONG_SECRET,
+        [BACKUP_ENCRYPTION_KEY_ENV]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_ENV_KEY]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: 'short',
+      });
+      expect(() => assertRequiredEnv()).not.toThrow();
+
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'production',
+        SAML_JWT_SECRET: LONG_SECRET,
+        [BACKUP_ENCRYPTION_KEY_ENV]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_ENV_KEY]: 'short',
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: LONG_SECRET,
+      });
+      expect(() => assertRequiredEnv()).toThrow(/SESSION_HMAC_SECRET/);
+      expect(() => assertRequiredEnv()).toThrow(/API_TOKEN_HMAC_SECRET/);
+    });
+
+    it('requires minimum HMAC secret length in production', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'production',
+        [SESSION_HMAC_SECRET_ENV_KEY]: undefined,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: 'short',
       });
       expect(() => assertRequiredEnv()).toThrow(
-        new RegExp(`min ${API_TOKEN_HMAC_SECRET_MIN_LENGTH} characters`),
+        new RegExp(`min ${SESSION_HMAC_SECRET_MIN_LENGTH} characters`),
       );
+    });
+
+    it('does not require an HMAC secret outside production', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'development',
+        [SESSION_HMAC_SECRET_ENV_KEY]: undefined,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: undefined,
+      });
+      expect(() => assertRequiredEnv()).not.toThrow();
     });
 
     it('requires minimum SAML_JWT_SECRET length in production', () => {
       setMinimalValidRequiredEnv({
         NODE_ENV: 'production',
-        API_TOKEN_HMAC_SECRET: 'a'.repeat(API_TOKEN_HMAC_SECRET_MIN_LENGTH),
+        [SESSION_HMAC_SECRET_ENV_KEY]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: undefined,
         SAML_JWT_SECRET: 'short',
       });
       expect(() => assertRequiredEnv()).toThrow(
