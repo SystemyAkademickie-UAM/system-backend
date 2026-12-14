@@ -1,11 +1,6 @@
 import { NotImplementedException } from '@nestjs/common';
 
 import {
-  LEGACY_COMPLETIONS_REPORT_BASENAME,
-  LEGACY_GAMIFICATION_REPORT_PREFIX,
-  LEGACY_PARTICIPANT_REPORT_BASENAME,
-  LEGACY_SHOP_REPORT_PREFIX,
-  LEGACY_STAGE_REPORT_BASENAME,
   REPORT_CONTENT_TYPE_CSV,
   REPORT_CONTENT_TYPE_JSON,
   REPORT_CONTENT_TYPE_XML,
@@ -14,6 +9,7 @@ import {
 } from '../../constants/group-report-constants';
 import { renderCompletionsCsv } from './completion-report-csv';
 import type { CompletionMatrixReport } from './completion-report.types';
+import { buildReportFilename } from './report-filename.util';
 import { ReportFormat, ReportLang } from './report-format';
 import {
   REPORT_TYPE_COMPLETIONS,
@@ -53,10 +49,10 @@ export function renderReport(
   format: ReportFormat,
   options: RenderReportOptions,
 ): RenderedReport {
+  const filename = reportFilename(type, model, format, options);
   if (format === ReportFormat.Pdf) {
     throw new NotImplementedException(REPORT_PDF_NOT_IMPLEMENTED_MESSAGE);
   }
-  const filename = legacyReportFilename(type, options.publicGroupId, format);
   if (format === ReportFormat.Csv) {
     return {
       body: csvBody(type, model, options),
@@ -98,22 +94,38 @@ function csvBody(type: ReportType, model: object, options: RenderReportOptions):
   return renderCompletionsCsv(model as CompletionMatrixReport);
 }
 
-function legacyReportFilename(type: ReportType, publicGroupId: number, format: ReportFormat): string {
-  const extension = format;
-  switch (type) {
-    case REPORT_TYPE_COMPLETIONS:
-      return `${LEGACY_COMPLETIONS_REPORT_BASENAME}.${extension}`;
-    case REPORT_TYPE_STAGE:
-      return `${LEGACY_STAGE_REPORT_BASENAME}.${extension}`;
-    case REPORT_TYPE_PARTICIPANT:
-      return `${LEGACY_PARTICIPANT_REPORT_BASENAME}.${extension}`;
-    case REPORT_TYPE_GAMIFICATION:
-      return `${LEGACY_GAMIFICATION_REPORT_PREFIX}${publicGroupId}.${extension}`;
-    case REPORT_TYPE_SHOP:
-      return `${LEGACY_SHOP_REPORT_PREFIX}${publicGroupId}.${extension}`;
-    default: {
-      const unexpected: never = type;
-      return unexpected;
-    }
-  }
+function reportFilename(
+  type: ReportType,
+  model: object,
+  format: ReportFormat,
+  options: RenderReportOptions,
+): string {
+  const record = model as {
+    generatedAt?: unknown;
+    group?: { id?: unknown; name?: unknown };
+    scope?: {
+      stage?: { id?: unknown; name?: unknown };
+      participant?: { accountId?: unknown; nickname?: unknown; surname?: unknown };
+    };
+  };
+  const generatedAt = typeof record.generatedAt === 'string' ? record.generatedAt : new Date();
+  const groupName = typeof record.group?.name === 'string' ? record.group.name : '';
+  const groupId = typeof record.group?.id === 'number' ? record.group.id : options.publicGroupId;
+  const stage = record.scope?.stage;
+  const participant = record.scope?.participant;
+  return buildReportFilename({
+    lang: options.lang,
+    type,
+    groupName,
+    groupId,
+    generatedAt,
+    extension: format,
+    extra: {
+      stageName: typeof stage?.name === 'string' ? stage.name : undefined,
+      stageId: typeof stage?.id === 'number' ? stage.id : undefined,
+      nickname: typeof participant?.nickname === 'string' ? participant.nickname : undefined,
+      surname: typeof participant?.surname === 'string' ? participant.surname : undefined,
+      participantId: typeof participant?.accountId === 'number' ? participant.accountId : undefined,
+    },
+  });
 }

@@ -17,7 +17,9 @@ import {
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
+import { buildContentDisposition } from '../common/content-disposition.util';
 import { toInternalGroupId } from '../constants/group-api-constants';
+import { REPORT_CACHE_CONTROL, REPORT_NOSNIFF } from '../constants/group-report-constants';
 import { GroupGamificationReportService } from './group-gamification-report.service';
 import type { GroupGamificationReport, GroupShopReport } from './group-gamification-report.types';
 import { ShopReportDetailFlag } from './group-report-format';
@@ -471,10 +473,12 @@ export class StudentManagementController {
   }
 
   private applyReportHeaders(res: Response, rendered: RenderedReport): void {
+    res.setHeader('Cache-Control', REPORT_CACHE_CONTROL);
+    res.setHeader('X-Content-Type-Options', REPORT_NOSNIFF);
+    res.setHeader('Content-Type', rendered.contentType);
     if (!rendered.attachment || rendered.filename === undefined) {
       return;
     }
-    res.setHeader('Content-Type', rendered.contentType);
-    res.setHeader('Content-Disposition', `attachment; filename="${rendered.filename}"`);
+    res.setHeader('Content-Disposition', buildContentDisposition(rendered.filename));
   }
 }

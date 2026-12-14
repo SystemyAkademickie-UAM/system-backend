@@ -95,20 +95,20 @@ export const REPORT_CONTENT_TYPE_XML = 'application/xml; charset=utf-8';
 /** Thrown until the PDF renderer is wired. HTTP 501. */
 export const REPORT_PDF_NOT_IMPLEMENTED_MESSAGE = 'PDF reports are not implemented yet';
 
-/** Basename of the legacy group-completions download, without extension. */
-export const LEGACY_COMPLETIONS_REPORT_BASENAME = 'report-group';
+/** IANA zone used for the report date in file names and PDF headers. */
+export const REPORT_TIME_ZONE = 'Europe/Warsaw';
 
-/** Basename of the legacy stage download, without extension. */
-export const LEGACY_STAGE_REPORT_BASENAME = 'report-stage';
+/** Maximum length of one slug segment in a report file name. */
+export const REPORT_SLUG_MAX_LENGTH = 40;
 
-/** Basename of the legacy participant download, without extension. */
-export const LEGACY_PARTICIPANT_REPORT_BASENAME = 'report-student';
+/** Maximum length of the whole report file name, including the extension. */
+export const REPORT_FILENAME_MAX_LENGTH = 120;
 
-/** Prefix of the legacy gamification download; the public group id follows. */
-export const LEGACY_GAMIFICATION_REPORT_PREFIX = 'report-gamification-';
+/** Sent on every report response so browsers do not reuse a download. */
+export const REPORT_CACHE_CONTROL = 'no-store';
 
-/** Prefix of the legacy shop download; the public group id follows. */
-export const LEGACY_SHOP_REPORT_PREFIX = 'report-shop-';
+/** Value of `X-Content-Type-Options` on every report response. */
+export const REPORT_NOSNIFF = 'nosniff';
 
 export const REPORT_XML_PROLOG = '<?xml version="1.0" encoding="UTF-8"?>';
 

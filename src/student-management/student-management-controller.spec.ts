@@ -43,13 +43,19 @@ describe('StudentManagementController gamification reports', () => {
     const json = await controller.getGamificationReport(100007, undefined, request, response);
     expect(json).toEqual({ students: [] });
     expect(reports.getGroupGamificationReport).toHaveBeenCalledWith(request, 7);
-    expect(response.setHeader).not.toHaveBeenCalled();
+    const setHeader = response.setHeader as jest.Mock;
+    expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+    expect(setHeader).toHaveBeenCalledWith('Content-Type', 'application/json; charset=utf-8');
+    expect(setHeader.mock.calls.some((call) => call[0] === 'Content-Disposition')).toBe(false);
     const csv = await controller.getGamificationReport(100007, GroupReportFormat.Csv, request, response);
     expect(csv).toBe('csv');
-    expect(response.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
-    expect(response.setHeader).toHaveBeenCalledWith(
+    expect(setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+    expect(setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
-      'attachment; filename="report-gamification-100007.csv"',
+      expect.stringMatching(
+        /^attachment; filename="raport-grupa-group-100007-\d{4}-\d{2}-\d{2}\.csv"; filename\*=UTF-8''raport-grupa-group-100007-\d{4}-\d{2}-\d{2}\.csv$/,
+      ),
     );
   });
 

@@ -107,7 +107,7 @@ describe('renderReport', () => {
       download: true,
     });
     expect(downloaded.attachment).toBe(true);
-    expect(downloaded.filename).toBe('report-group.json');
+    expect(downloaded.filename).toBe('report-completions-grupa-a-b-2026-12-14.json');
     expect(downloaded.body).toBe(JSON.stringify(model, null, REPORT_PRETTY_INDENT_SPACES));
   });
 
@@ -126,7 +126,7 @@ describe('renderReport', () => {
       download: false,
     });
     expect(xml.attachment).toBe(true);
-    expect(xml.filename).toBe('report-stage.xml');
+    expect(xml.filename).toBe('raport-etap-etap-grupa-a-b-2026-12-14.xml');
     expect(xml.contentType).toBe('application/xml; charset=utf-8');
     expect(() => renderReport(REPORT_TYPE_GAMIFICATION, gamificationReport(), ReportFormat.Pdf, {
       publicGroupId: 100007,
@@ -143,14 +143,14 @@ describe('renderReport', () => {
       renderCsv: () => 'wide-csv',
     });
     expect(gamification.body).toBe('wide-csv');
-    expect(gamification.filename).toBe('report-gamification-100007.csv');
+    expect(gamification.filename).toBe('raport-grupa-quest-group-2026-12-14.csv');
     const shop = renderReport(REPORT_TYPE_SHOP, shopReport(), ReportFormat.Csv, {
       publicGroupId: 100007,
       lang: ReportLang.Pl,
       download: true,
       renderCsv: () => 'shop-csv',
     });
-    expect(shop.filename).toBe('report-shop-100007.csv');
+    expect(shop.filename).toBe('raport-sklep-quest-group-2026-12-14.csv');
   });
 });
 

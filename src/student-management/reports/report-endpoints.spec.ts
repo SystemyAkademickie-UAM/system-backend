@@ -1,4 +1,5 @@
 import { ForbiddenException, NotFoundException, NotImplementedException } from '@nestjs/common';
+import { buildContentDisposition } from '../../common/content-disposition.util';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request, Response } from 'express';
 
@@ -20,6 +21,13 @@ import {
 import { ReportsService } from '../reports-service';
 
 const GENERATED_AT = '2026-12-14T12:00:00.000Z';
+const FILE_BASE: Record<string, string> = {
+  completions: 'raport-zaliczenia-quest-group-2026-12-14',
+  stage: 'raport-etap-stage-2-quest-group-2026-12-14',
+  participant: 'raport-uczestnik-kowalski-quest-group-2026-12-14',
+  gamification: 'raport-grupa-quest-group-2026-12-14',
+  shop: 'raport-sklep-quest-group-2026-12-14',
+};
 
 function matrix(type: 'completions' | 'stage' | 'participant'): CompletionMatrixReport {
   const built = buildCompletionReport({
@@ -156,14 +164,19 @@ describe('StudentManagementController report formats', () => {
       const csv = await call(type, ReportFormat.Csv, csvResponse);
       expect(typeof csv).toBe('string');
       expect(csvResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+      expect(csvResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(csvResponse.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
       expect(csvResponse.setHeader).toHaveBeenCalledWith(
         'Content-Disposition',
-        expect.stringMatching(/^attachment; filename="report-.+\.csv"$/),
+        buildContentDisposition(`${FILE_BASE[type]}.csv`),
       );
 
       const jsonResponse = response();
       const json = await call(type, ReportFormat.Json, jsonResponse);
-      expect(jsonResponse.setHeader).not.toHaveBeenCalled();
+      expect(jsonResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(jsonResponse.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+      expect(jsonResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'application/json; charset=utf-8');
+      expect(jsonResponse.setHeader.mock.calls.some((entry) => entry[0] === 'Content-Disposition')).toBe(false);
       expect(json).toEqual(expect.objectContaining({ generatedAt: GENERATED_AT }));
 
       const downloadResponse = response();
@@ -175,7 +188,7 @@ describe('StudentManagementController report formats', () => {
       );
       expect(downloadResponse.setHeader).toHaveBeenCalledWith(
         'Content-Disposition',
-        expect.stringMatching(/^attachment; filename="report-.+\.json"$/),
+        buildContentDisposition(`${FILE_BASE[type]}.json`),
       );
 
       const xmlResponse = response();
@@ -184,7 +197,7 @@ describe('StudentManagementController report formats', () => {
       expect(xmlResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'application/xml; charset=utf-8');
       expect(xmlResponse.setHeader).toHaveBeenCalledWith(
         'Content-Disposition',
-        expect.stringMatching(/^attachment; filename="report-.+\.xml"$/),
+        buildContentDisposition(`${FILE_BASE[type]}.xml`),
       );
 
       const pdfResponse = response();
@@ -199,14 +212,14 @@ describe('StudentManagementController report formats', () => {
     expect(String(groupCsv).startsWith('\uFEFFStudent')).toBe(true);
     expect(groupResponse.setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
-      'attachment; filename="report-group.csv"',
+      buildContentDisposition(`${FILE_BASE.completions}.csv`),
     );
 
     const stageResponse = response();
     await call('stage', undefined, stageResponse);
     expect(stageResponse.setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
-      'attachment; filename="report-stage.csv"',
+      buildContentDisposition(`${FILE_BASE.stage}.csv`),
     );
 
     const studentResponse = response();
@@ -214,20 +227,22 @@ describe('StudentManagementController report formats', () => {
     expect(String(studentCsv)).toContain('Student;Stage;Activity;Completed');
     expect(studentResponse.setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
-      'attachment; filename="report-student.csv"',
+      buildContentDisposition(`${FILE_BASE.participant}.csv`),
     );
 
     const gamificationResponse = response();
     const gamificationJson = await call('gamification', undefined, gamificationResponse);
     expect(gamificationJson).toBe(gamificationModel);
-    expect(gamificationResponse.setHeader).not.toHaveBeenCalled();
+    expect(gamificationResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(gamificationResponse.setHeader.mock.calls.some((entry) => entry[0] === 'Content-Disposition')).toBe(false);
     expect(gamification.renderGamificationCsv).not.toHaveBeenCalled();
 
     const shopResponse = response();
     const shopJson = await call('shop', undefined, shopResponse);
     expect(shopJson).toBe(shopModel);
     expect(gamification.getGroupShopReport).toHaveBeenCalledWith(request, 7, true);
-    expect(shopResponse.setHeader).not.toHaveBeenCalled();
+    expect(shopResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(shopResponse.setHeader.mock.calls.some((entry) => entry[0] === 'Content-Disposition')).toBe(false);
   });
 
   it.each(['completions', 'stage', 'participant', 'gamification', 'shop'])(
