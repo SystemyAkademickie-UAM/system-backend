@@ -13,17 +13,20 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
 import { buildContentDisposition } from '../common/content-disposition.util';
 import { toInternalGroupId } from '../constants/group-api-constants';
-import { REPORT_CACHE_CONTROL, REPORT_NOSNIFF } from '../constants/group-report-constants';
+import { REPORT_CACHE_CONTROL, REPORT_CONTENT_TYPE_PDF, REPORT_NOSNIFF } from '../constants/group-report-constants';
 import { GroupGamificationReportService } from './group-gamification-report.service';
 import type { GroupGamificationReport, GroupShopReport } from './group-gamification-report.types';
 import { ShopReportDetailFlag } from './group-report-format';
-import { renderReport, type RenderedReport } from './reports/render-report';
+import { parseGamificationPdfFilters, type GamificationPdfFilterInput } from './reports/report-pdf.filters';
+import { ReportPdfService } from './reports/report-pdf.service';
+import { renderReport, reportDownloadFilename, type RenderedReport } from './reports/render-report';
 import { ReportDownloadFlag, ReportFormat, ReportLang } from './reports/report-format';
 import {
   REPORT_TYPE_COMPLETIONS,
@@ -56,6 +59,7 @@ export class StudentManagementController {
     private readonly studentProgressService: StudentProgressService,
     private readonly reportsService: ReportsService,
     private readonly groupGamificationReportService: GroupGamificationReportService,
+    private readonly reportPdfService: ReportPdfService,
     private readonly shopStudentService: ShopStudentService) {}
 
   // ── Part 1: Student list table ──────────────────────────────────────
@@ -401,20 +405,34 @@ export class StudentManagementController {
     @Res({ passthrough: true }) res: Response,
     @Query('lang', new ParseEnumPipe(ReportLang, { optional: true })) lang?: ReportLang,
     @Query('download', new ParseEnumPipe(ReportDownloadFlag, { optional: true })) download?: ReportDownloadFlag,
+    @Query('rankId') rankId?: string,
+    @Query('stageId') stageId?: string,
+    @Query('onlyIncomplete') onlyIncomplete?: string,
+    @Query('q') q?: string,
   ): Promise<unknown> {
-    const report = await this.groupGamificationReportService.getGroupGamificationReport(
-      req,
-      toInternalGroupId(publicGroupId),
-    );
+    const resolvedFormat = format ?? ReportFormat.Json;
+    const internalGroupId = toInternalGroupId(publicGroupId);
+    const report = await this.groupGamificationReportService.getGroupGamificationReport(req, internalGroupId);
+    const filters: GamificationPdfFilterInput | undefined = resolvedFormat === ReportFormat.Pdf
+      ? { rankId, stageId, onlyIncomplete, q }
+      : undefined;
+    if (filters !== undefined) {
+      parseGamificationPdfFilters(report, filters);
+    }
+    const shop = filters === undefined
+      ? undefined
+      : await this.groupGamificationReportService.getGroupShopReport(req, internalGroupId, false);
     return this.sendReport(
       res,
       REPORT_TYPE_GAMIFICATION,
       report,
-      format ?? ReportFormat.Json,
+      resolvedFormat,
       publicGroupId,
       lang,
       download,
       (model) => this.groupGamificationReportService.renderGamificationCsv(model as GroupGamificationReport),
+      filters,
+      shop,
     );
   }
 
@@ -452,7 +470,7 @@ export class StudentManagementController {
     );
   }
 
-  private sendReport(
+  private async sendReport(
     res: Response,
     type: ReportType,
     model: object,
@@ -461,13 +479,37 @@ export class StudentManagementController {
     lang: ReportLang | undefined,
     download: ReportDownloadFlag | undefined,
     renderCsv?: (model: object) => string,
-  ): unknown {
-    const rendered = renderReport(type, model, format, {
+    pdfFilters?: GamificationPdfFilterInput,
+    shop?: GroupShopReport,
+  ): Promise<unknown> {
+    const options = {
       publicGroupId,
       lang: lang ?? ReportLang.Pl,
       download: download === ReportDownloadFlag.On,
       renderCsv,
-    });
+    };
+    if (format === ReportFormat.Pdf) {
+      const filename = reportDownloadFilename(type, model, format, options);
+      const buffer = await this.reportPdfService.render({
+        type,
+        model,
+        lang: options.lang,
+        filters: pdfFilters,
+        shop,
+      });
+      this.applyReportHeaders(res, {
+        body: buffer,
+        contentType: REPORT_CONTENT_TYPE_PDF,
+        attachment: true,
+        filename,
+      });
+      return new StreamableFile(buffer, {
+        type: REPORT_CONTENT_TYPE_PDF,
+        disposition: buildContentDisposition(filename),
+        length: buffer.length,
+      });
+    }
+    const rendered = renderReport(type, model, format, options);
     this.applyReportHeaders(res, rendered);
     return rendered.body;
   }

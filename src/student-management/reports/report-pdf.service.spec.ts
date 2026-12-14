@@ -1,0 +1,386 @@
+import { spawnSync } from 'child_process';
+import { existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+
+import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
+
+import { REPORT_PDF_MAX_STUDENTS } from '../../constants/group-report-constants';
+import type {
+  GroupGamificationReport,
+  GroupReportActivityColumn,
+  GroupReportStudent,
+  GroupShopReport,
+} from '../group-gamification-report.types';
+import { buildCompletionReport } from './completion-report.model';
+import { resolveReportFontsDirectory } from './report-pdf.fonts';
+import { ReportPdfService } from './report-pdf.service';
+import { ReportLang } from './report-format';
+import { REPORT_TYPE_COMPLETIONS, REPORT_TYPE_PARTICIPANT, REPORT_TYPE_SHOP } from './report-types';
+
+const GENERATED_AT = '2026-12-14T10:00:00.000Z';
+const WARSAW_MIDNIGHT = '2026-12-13T23:30:00.000Z';
+const LONG_NAME = 'a'.repeat(250);
+
+describe('ReportPdfService', () => {
+  const service = new ReportPdfService();
+
+  it('embeds the Apache-2.0 Roboto files from assets/fonts', () => {
+    const fontsDir = resolveReportFontsDirectory();
+    const regular = join(fontsDir, 'Roboto-Regular.ttf');
+    const fromDist = join(
+      process.cwd(),
+      'dist',
+      'student-management',
+      'reports',
+      '..',
+      '..',
+      '..',
+      'assets',
+      'fonts',
+      'Roboto-Regular.ttf',
+    );
+    expect(existsSync(regular)).toBe(true);
+    expect(existsSync(join(fontsDir, 'Roboto-Bold.ttf'))).toBe(true);
+    expect(readFileSync(join(fontsDir, 'LICENSE'), 'utf8')).toContain('Apache License');
+    expect(fromDist).toBe(join(process.cwd(), 'assets', 'fonts', 'Roboto-Regular.ttf'));
+  });
+
+  it('draws a landscape gamification PDF with Polish text, filters, and a split matrix', async () => {
+    const buffer = await service.render({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: richReport(),
+      filters: { q: 'Żaneta', rankId: '3', onlyIncomplete: '1' },
+      shop: shopReport(),
+    });
+    expect(buffer.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(buffer.toString('latin1').includes('%%EOF')).toBe(true);
+    expect(buffer.length).toBeGreaterThan(5000);
+    const box = mediaBox(buffer);
+    expect(box.width).toBeGreaterThan(box.height);
+    const extracted = await extract(buffer);
+    const flat = extracted.text.replace(/\u200B/g, '').replace(/\s+/g, ' ');
+    expect(flat).toContain('Łękawska-Śródka');
+    expect(flat).toContain('Żaneta');
+    expect(flat).toContain('Zażółć gęślą jaźń');
+    expect(flat).toContain('14.12.2026');
+    expect(flat).toContain('Filtry:');
+    expect(flat).toContain('Żaneta');
+    expect(flat).toContain('Adept');
+    expect(flat).toContain('Marchewki');
+    expect(flat).toContain('Strona 1');
+    expect(flat).toMatch(/\bA1\b/);
+    expect(flat).toContain('A15');
+    expect(flat).not.toContain('Kowalski');
+    expect(flat).not.toContain('⭐');
+    expect(flat).not.toContain('❤️');
+    expect(flat).not.toContain('\uFFFD');
+    expect(flat).not.toContain('undefined');
+    expect(flat.includes(LONG_NAME)).toBe(false);
+    expect(flat).toContain('…');
+  });
+
+  it('repeats the participant header on the next page', async () => {
+    const buffer = await service.render({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: crowdedReport(),
+    });
+    const extracted = await extract(buffer);
+    expect(extracted.total).toBeGreaterThan(1);
+    const pageTwo = extracted.pages[1] ?? '';
+    expect(pageTwo).toMatch(/Uczestnik(?!i)/);
+  });
+
+  it('renders an empty group in English with the Warsaw date', async () => {
+    const buffer = await service.render({
+      type: 'gamification',
+      lang: ReportLang.En,
+      model: emptyReport(WARSAW_MIDNIGHT),
+    });
+    expect(buffer.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    const box = mediaBox(buffer);
+    expect(box.width).toBeGreaterThan(box.height);
+    const extracted = await extract(buffer);
+    const flat = extracted.text.replace(/\s+/g, ' ');
+    expect(flat).toContain('14.12.2026');
+    expect(flat).toContain('Page 1');
+    expect(flat).toContain('Filters: none');
+    expect(flat).toContain('all 0 participants');
+  });
+
+  it('renders a portrait participant PDF and the other report types', async () => {
+    const participant = await service.render({
+      type: REPORT_TYPE_PARTICIPANT,
+      lang: ReportLang.Pl,
+      model: completionModel(REPORT_TYPE_PARTICIPANT),
+    });
+    const box = mediaBox(participant);
+    expect(box.height).toBeGreaterThan(box.width);
+    const participantText = (await extract(participant)).text.replace(/\s+/g, ' ');
+    expect(participantText).toContain('Łękawska-Śródka Żaneta');
+
+    const completions = await service.render({
+      type: REPORT_TYPE_COMPLETIONS,
+      lang: ReportLang.En,
+      model: completionModel(REPORT_TYPE_COMPLETIONS),
+    });
+    expect((await extract(completions)).text).toContain('Completions report');
+
+    const shop = await service.render({
+      type: REPORT_TYPE_SHOP,
+      lang: ReportLang.Pl,
+      model: shopReport(true),
+    });
+    const shopText = (await extract(shop)).text.replace(/\s+/g, ' ');
+    expect(shopText).toContain('Eliksir');
+    expect(shopText).toContain('Żaneta');
+  });
+
+  it('refuses a PDF of more than 2000 students and an unknown rank', async () => {
+    const tooMany = {
+      ...emptyReport(GENERATED_AT),
+      students: Array.from({ length: REPORT_PDF_MAX_STUDENTS + 1 }, () => ({})),
+    };
+    await expect(service.render({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: tooMany,
+    })).rejects.toBeInstanceOf(PayloadTooLargeException);
+
+    await expect(service.render({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: emptyReport(GENERATED_AT),
+      filters: { rankId: '4' },
+    })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+/**
+ * pdf-parse loads pdf.js, whose worker uses a dynamic import.
+ * Jest's VM rejects that import, so extraction runs in a plain Node process.
+ */
+function extract(buffer: Buffer): { text: string; pages: string[]; total: number } {
+  const result = spawnSync(process.execPath, ['-e', PDF_PARSE_SCRIPT], {
+    input: buffer,
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  if (result.status !== 0) {
+    throw new Error(result.stderr.toString() || 'pdf-parse failed');
+  }
+  return JSON.parse(result.stdout.toString()) as { text: string; pages: string[]; total: number };
+}
+
+const PDF_PARSE_SCRIPT = `
+const { PDFParse } = require('pdf-parse');
+const chunks = [];
+process.stdin.on('data', (chunk) => chunks.push(chunk));
+process.stdin.on('end', async () => {
+  const parser = new PDFParse({ data: Buffer.concat(chunks) });
+  try {
+    const result = await parser.getText();
+    process.stdout.write(JSON.stringify({
+      text: result.text,
+      pages: result.pages.map((page) => page.text),
+      total: result.total,
+    }));
+  } finally {
+    await parser.destroy();
+  }
+});
+`;
+
+function mediaBox(buffer: Buffer): { width: number; height: number } {
+  const match = buffer.toString('latin1').match(/\/MediaBox\s*\[([^\]]+)\]/);
+  if (match === null) {
+    throw new Error('MediaBox missing');
+  }
+  const numbers = match[1].trim().split(/\s+/).map(Number);
+  return { width: numbers[2] ?? 0, height: numbers[3] ?? 0 };
+}
+
+function emptyReport(generatedAt: string): GroupGamificationReport {
+  return {
+    generatedAt,
+    group: {
+      id: 100007,
+      name: 'Pusta',
+      currency: 'Marchewki',
+      currencyEmoji: '⭐',
+      livesEnabled: false,
+      livesLabel: 'Życia',
+    },
+    activities: [],
+    students: [],
+  };
+}
+
+function richReport(): GroupGamificationReport {
+  const activities: GroupReportActivityColumn[] = Array.from({ length: 15 }, (_, index) => ({
+    id: index + 1,
+    stageId: index < 8 ? 10 : 20,
+    stageName: index < 8 ? 'Wstęp' : 'Dalej',
+    name: `Zadanie ${index + 1}`,
+    reward: index + 1,
+    isVisible: true,
+  }));
+  return {
+    generatedAt: GENERATED_AT,
+    group: {
+      id: 100007,
+      name: 'Zażółć gęślą jaźń',
+      currency: 'Marchewki',
+      currencyEmoji: '⭐',
+      livesEnabled: true,
+      livesLabel: '❤️',
+    },
+    activities,
+    students: [
+      person({
+        name: 'Żaneta',
+        surname: 'Łękawska-Śródka',
+        nickname: 'Ż 😀',
+        email: 'zaneta@example.test',
+        rank: { id: 3, name: 'Adept', requiredPoints: 10 },
+        activities: {
+          completed: 1,
+          total: 15,
+          items: activities.map((activity, index) => ({
+            activityId: activity.id,
+            status: index === 0 ? 'completed' : 'not_completed',
+            completedAt: null,
+            reward: activity.reward,
+          })),
+        },
+        badges: [{ id: 1, name: LONG_NAME, rarity: 'common', isSecret: true }],
+      }),
+      person({
+        accountId: 2,
+        name: 'Jan',
+        surname: 'Kowalski',
+        activities: {
+          completed: 15,
+          total: 15,
+          items: activities.map((activity) => ({
+            activityId: activity.id,
+            status: 'completed' as const,
+            completedAt: null,
+            reward: activity.reward,
+          })),
+        },
+      }),
+    ],
+  };
+}
+
+function crowdedReport(): GroupGamificationReport {
+  const activity: GroupReportActivityColumn = {
+    id: 1,
+    stageId: 10,
+    stageName: 'Wstęp',
+    name: 'Start',
+    reward: 1,
+    isVisible: true,
+  };
+  const students = Array.from({ length: 55 }, (_, index) => person({
+    accountId: index + 1,
+    name: `Osoba ${index + 1}`,
+    surname: 'Test',
+    activities: {
+      completed: 0,
+      total: 1,
+      items: [{ activityId: 1, status: 'not_completed', completedAt: null, reward: 0 }],
+    },
+  }));
+  return {
+    ...emptyReport(GENERATED_AT),
+    group: { ...emptyReport(GENERATED_AT).group, name: 'Tłum' },
+    activities: [activity],
+    students,
+  };
+}
+
+function shopReport(withPurchases = false): GroupShopReport {
+  return {
+    generatedAt: GENERATED_AT,
+    group: { id: 100007, name: 'Zażółć gęślą jaźń', shopOpen: true },
+    items: [{
+      itemId: 1,
+      name: 'Eliksir',
+      categories: ['Napoje'],
+      isExtraLife: false,
+      isPublished: true,
+      listed: true,
+      basePrice: 12,
+      minPrice: 12,
+      stockQuantity: 4,
+      perStudentLimit: 1,
+      purchasedCount: 1,
+      usedCount: 0,
+      ownedNow: 1,
+      revenue: 12,
+      buyers: 1,
+      lastPurchaseAt: GENERATED_AT,
+    }],
+    totals: {
+      purchases: 1,
+      uses: 0,
+      revenue: 12,
+      distinctBuyers: 1,
+      itemsListed: 1,
+      itemsNeverBought: 0,
+    },
+    purchases: withPurchases
+      ? [{ at: GENERATED_AT, accountId: 1, student: 'Żaneta', itemId: 1, itemName: 'Eliksir', price: 12 }]
+      : undefined,
+  };
+}
+
+function completionModel(type: typeof REPORT_TYPE_COMPLETIONS | typeof REPORT_TYPE_PARTICIPANT) {
+  const built = buildCompletionReport({
+    generatedAt: GENERATED_AT,
+    publicGroupId: 100007,
+    groupName: 'Zażółć gęślą jaźń',
+    scope: { type: REPORT_TYPE_COMPLETIONS },
+    students: [{ accountId: 1, name: 'Żaneta', surname: 'Łękawska-Śródka', nickname: 'Ż' }],
+    stageActivities: [{ stageId: 1, stageName: 'Wstęp', activityId: 10, activityName: 'Start' }],
+    completions: new Set(['1:10']),
+  });
+  if (type === REPORT_TYPE_PARTICIPANT) {
+    const student = built.students[0];
+    return {
+      ...built,
+      scope: {
+        type: REPORT_TYPE_PARTICIPANT,
+        participant: {
+          accountId: student.accountId,
+          name: student.name,
+          surname: student.surname,
+          nickname: student.nickname,
+        },
+      },
+    };
+  }
+  return built;
+}
+
+function person(
+  overrides: Partial<GroupReportStudent> & Pick<GroupReportStudent, 'name' | 'surname'>,
+): GroupReportStudent {
+  return {
+    accountId: 1,
+    nickname: '',
+    email: 'osoba@example.test',
+    rank: null,
+    autoRank: true,
+    currency: 3,
+    totalEarned: 9,
+    lives: 2,
+    livesLost: 1,
+    activities: { completed: 0, total: 0, items: [] },
+    badges: [],
+    items: { owned: [], purchased: [], usedHistory: [], purchasedCount: 0, usedCount: 0 },
+    ...overrides,
+  };
+}

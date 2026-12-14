@@ -5,6 +5,7 @@ import type { Request, Response } from 'express';
 import { GroupGamificationReportService } from './group-gamification-report.service';
 import { GroupReportFormat, ShopReportDetailFlag } from './group-report-format';
 import { ReportDownloadFlag, ReportFormat, ReportLang } from './reports/report-format';
+import { ReportPdfService } from './reports/report-pdf.service';
 import { ReportsService } from './reports-service';
 import { ShopStudentService } from '../gamification/shop-student-service';
 import { StudentBadgesService } from './student-badges-service';
@@ -32,6 +33,7 @@ describe('StudentManagementController gamification reports', () => {
         { provide: StudentProgressService, useValue: {} },
         { provide: ReportsService, useValue: {} },
         { provide: GroupGamificationReportService, useValue: reports },
+        { provide: ReportPdfService, useValue: { render: jest.fn() } },
         { provide: ShopStudentService, useValue: {} },
       ],
     }).compile();

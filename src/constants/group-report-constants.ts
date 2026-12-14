@@ -92,6 +92,35 @@ export const REPORT_CONTENT_TYPE_JSON = 'application/json; charset=utf-8';
 
 export const REPORT_CONTENT_TYPE_XML = 'application/xml; charset=utf-8';
 
+export const REPORT_CONTENT_TYPE_PDF = 'application/pdf';
+
+/** Hard cap for a PDF. Larger reports return HTTP 413. */
+export const REPORT_PDF_MAX_STUDENTS = 2000;
+
+/** Shown when a PDF would include more than {@link REPORT_PDF_MAX_STUDENTS} students. */
+export const REPORT_PDF_TOO_MANY_STUDENTS_MESSAGE =
+  'This report has too many participants to render as a PDF. The maximum is 2000.';
+
+/** Activity columns in one completion-matrix block. The participant column is extra. */
+export const REPORT_PDF_MATRIX_COLUMN_LIMIT = 14;
+
+/** Cell text longer than this is cut and marked with an ellipsis. */
+export const REPORT_PDF_CELL_MAX_CHARS = 200;
+
+/** About 12 mm, in PDF points. */
+export const REPORT_PDF_MARGIN_PT = 34;
+
+export const REPORT_PDF_BASE_FONT_SIZE = 8;
+
+export const REPORT_PDF_TABLE_FONT_SIZE = 7.5;
+
+export const REPORT_PDF_TITLE_FONT_SIZE = 16;
+
+/** `rankId=none` matches participants who have no rank. Same sentinel as the report page. */
+export const REPORT_PDF_NO_RANK = 'none';
+
+export const REPORT_PERCENT_MAX = 100;
+
 /** Thrown until the PDF renderer is wired. HTTP 501. */
 export const REPORT_PDF_NOT_IMPLEMENTED_MESSAGE = 'PDF reports are not implemented yet';
 

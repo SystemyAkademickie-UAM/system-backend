@@ -39,9 +39,10 @@ export interface RenderReportOptions {
 }
 
 /**
- * Renders one already-loaded report model.
- * CSV, XML, and PDF are attachments. JSON is inline unless `download` is set.
- * PDF throws 501 until the PDF unit replaces this branch.
+ * Renders one already-loaded report model as CSV, JSON, or XML.
+ * CSV, XML, and a JSON download are attachments. Inline JSON is not.
+ * PDF is rendered by ReportPdfService. Calling this function with PDF still throws,
+ * so a caller cannot skip that service.
  */
 export function renderReport(
   type: ReportType,
@@ -49,7 +50,7 @@ export function renderReport(
   format: ReportFormat,
   options: RenderReportOptions,
 ): RenderedReport {
-  const filename = reportFilename(type, model, format, options);
+  const filename = reportDownloadFilename(type, model, format, options);
   if (format === ReportFormat.Pdf) {
     throw new NotImplementedException(REPORT_PDF_NOT_IMPLEMENTED_MESSAGE);
   }
@@ -94,7 +95,8 @@ function csvBody(type: ReportType, model: object, options: RenderReportOptions):
   return renderCompletionsCsv(model as CompletionMatrixReport);
 }
 
-function reportFilename(
+/** File name shared by every format, including PDF. */
+export function reportDownloadFilename(
   type: ReportType,
   model: object,
   format: ReportFormat,

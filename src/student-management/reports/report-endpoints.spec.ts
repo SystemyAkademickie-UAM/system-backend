@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException, NotImplementedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, StreamableFile } from '@nestjs/common';
 import { buildContentDisposition } from '../../common/content-disposition.util';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request, Response } from 'express';
@@ -13,6 +13,7 @@ import { StudentProgressService } from '../student-progress-service';
 import { buildCompletionReport } from './completion-report.model';
 import type { CompletionMatrixReport } from './completion-report.types';
 import { ReportDownloadFlag, ReportFormat, ReportLang } from './report-format';
+import { ReportPdfService } from './report-pdf.service';
 import {
   REPORT_TYPE_COMPLETIONS,
   REPORT_TYPE_PARTICIPANT,
@@ -116,6 +117,7 @@ describe('StudentManagementController report formats', () => {
         { provide: StudentProgressService, useValue: {} },
         { provide: ReportsService, useValue: reports },
         { provide: GroupGamificationReportService, useValue: gamification },
+        ReportPdfService,
         { provide: ShopStudentService, useValue: {} },
       ],
     }).compile();
@@ -124,6 +126,14 @@ describe('StudentManagementController report formats', () => {
 
   function response(): Response & { setHeader: jest.Mock } {
     return { setHeader: jest.fn() } as unknown as Response & { setHeader: jest.Mock };
+  }
+
+  async function readFile(file: StreamableFile): Promise<Buffer> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.getStream()) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
   }
 
   async function call(
@@ -158,7 +168,7 @@ describe('StudentManagementController report formats', () => {
   }
 
   it.each(['completions', 'stage', 'participant', 'gamification', 'shop'])(
-    'serves %s as csv, json, and xml and rejects pdf',
+    'serves %s as csv, json, xml, and pdf',
     async (type) => {
       const csvResponse = response();
       const csv = await call(type, ReportFormat.Csv, csvResponse);
@@ -201,10 +211,46 @@ describe('StudentManagementController report formats', () => {
       );
 
       const pdfResponse = response();
-      await expect(call(type, ReportFormat.Pdf, pdfResponse)).rejects.toBeInstanceOf(NotImplementedException);
-      expect(pdfResponse.setHeader).not.toHaveBeenCalled();
+      const pdf = await call(type, ReportFormat.Pdf, pdfResponse);
+      expect(pdf).toBeInstanceOf(StreamableFile);
+      const bytes = await readFile(pdf as StreamableFile);
+      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(bytes.toString('latin1').includes('%%EOF')).toBe(true);
+      expect(pdfResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
+      expect(pdfResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+      expect(pdfResponse.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+      expect(pdfResponse.setHeader).toHaveBeenCalledWith(
+        'Content-Disposition',
+        buildContentDisposition(`${FILE_BASE[type]}.pdf`),
+      );
     },
   );
+
+  it('ignores gamification filters unless the format is pdf', async () => {
+    const csvResponse = response();
+    const csv = await controller.getGamificationReport(
+      100007,
+      ReportFormat.Csv,
+      request,
+      csvResponse,
+      ReportLang.Pl,
+      undefined,
+      'not-a-rank',
+    );
+    expect(typeof csv).toBe('string');
+    expect(gamification.getGroupShopReport).not.toHaveBeenCalled();
+
+    await expect(controller.getGamificationReport(
+      100007,
+      ReportFormat.Pdf,
+      request,
+      response(),
+      ReportLang.Pl,
+      undefined,
+      '99',
+    )).rejects.toBeInstanceOf(BadRequestException);
+    expect(gamification.getGroupShopReport).not.toHaveBeenCalled();
+  });
 
   it('keeps the old defaults: csv for the three matrix reports, json for gamification and shop', async () => {
     const groupResponse = response();
