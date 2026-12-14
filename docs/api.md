@@ -656,7 +656,9 @@ X-Browser-ID: <BrowserUUID>
 
 ## Group posts management (lecturer & student)
 
-Manages announcements / posts in **`edukacja.posts`** for a given course group. Posts support a publishing workflow: new posts start unpublished (hidden); the lecturer can publish/unpublish them at any time.
+Manages announcements / posts in **`education.posts`** for a given course group. Posts support a publishing workflow: new posts start unpublished (hidden); the lecturer can publish/unpublish them at any time.
+
+`title` is plain text, at most **64** characters. `content` is **CommonMark + GFM markdown source**, stored as-is in **`education.posts.content`** (PostgreSQL `text`; no database length constraint). The API accepts at most **5000** characters and strips NUL characters before that check. Existing longer rows stay readable; a later write must bring the field down to the limit. The API does not render the markdown. Raw HTML in the source is not rendered. Fenced code blocks with the language `mermaid` are rendered client-side. Images use markdown image syntax and only render for `https://` URLs or `drive:<uuid>` references (a file in drive storage). A `drive:<uuid>` reference inside an exported template post points at a file of the **source organization**. After that template is imported into another organization the file is not copied, and the client shows a placeholder.
 
 ### Create post (lecturer)
 
@@ -673,8 +675,8 @@ Manages announcements / posts in **`edukacja.posts`** for a given course group. 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `auth` | string | Plaintext bearer (same HMAC rules as groups). |
-| `title` | string | Title of the announcement (non-empty). |
-| `content` | string | Body text of the announcement (non-empty). |
+| `title` | string | Title of the announcement (non-empty, max 64 characters). |
+| `content` | string | CommonMark + GFM markdown source (non-empty, max 5000 characters). HTML is not rendered. |
 | `createdAt` | string (ISO-8601) | (Optional) Creation date from the frontend. Defaults to server `now()` if omitted. |
 
 Posts are created with `isPublished: false` and `publishedAt: null`.
@@ -737,8 +739,8 @@ Posts are created with `isPublished: false` and `publishedAt: null`.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `title` | string | New title. |
-| `content` | string | New content. |
+| `title` | string | New title (max 64 characters). |
+| `content` | string | New CommonMark + GFM markdown source (max 5000 characters). HTML is not rendered. |
 | `isPublished` | boolean | Toggle visibility. When set to `true`, backend auto-sets `publishedAt` to current timestamp. When set to `false`, `publishedAt` resets to `null`. |
 | `auth` | string | Plaintext bearer (alternative to cookie). |
 
@@ -1871,6 +1873,8 @@ The API enables **`Access-Control-Allow-Credentials`** so browsers may send cook
 ## Group templates (lecturer)
 
 Save a group's full configuration (settings, badges, ranks, shop items with pricing rules, posts, stages & activities) as a reusable template. Student data (enrollments, stats, backlog, earned items, enrollment codes) is **never** included.
+
+Post bodies in template `data` are the same CommonMark + GFM markdown source as group posts, capped at **5000** characters on import. The template `description` field stays capped at **2000** characters and is unrelated to post content. A `drive:<uuid>` image reference inside an exported template post points at a file of the source organization. After import into another organization that file is not copied, and the client shows a placeholder.
 
 ### Save group as template
 
