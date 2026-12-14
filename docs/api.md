@@ -1643,7 +1643,7 @@ CSV stays `;`, UTF-8 BOM, CRLF, and a formula guard. Column headers are not tran
 
 ### Completions, stage, and participant
 
-Same JSON model (`schemaVersion` is `1` only on these three). `group.id` is the public group id. A participant report has one student. A stage report sets `scope.stage`. CSV bytes of the three historical reports are unchanged aside from the file name: the group and stage files are a matrix (`Student` plus `<stage> > <activity>`), and the participant file is `Student;Stage;Activity;Completed`.
+Same JSON model (`schemaVersion` is `1` only on these three). `group.id` is the public group id. A participant report has one student and a `summary` object (rank, balance, earned, activity counts, badges, item counts) shared by JSON, XML, CSV, and PDF. Completions and stage reports omit `summary`. Group and stage CSV bytes are unchanged aside from the file name (matrix: `Student` plus `<stage> > <activity>`). The participant CSV prepends a labeled summary, then `Student;Stage;Activity;Completed`.
 
 ```json
 {
@@ -1664,7 +1664,20 @@ Same JSON model (`schemaVersion` is `1` only on these three). `group.id` is the 
 }
 ```
 
-Stage scope: `{ "type": "stage", "stage": { "id": 2, "name": "Quest" } }`. Participant scope: `{ "type": "participant", "participant": { "accountId": 11, "name": "Jan", "surname": "Kowalski", "nickname": "" } }`.
+Stage scope: `{ "type": "stage", "stage": { "id": 2, "name": "Quest" } }`. Participant scope: `{ "type": "participant", "participant": { "accountId": 11, "name": "Jan", "surname": "Kowalski", "nickname": "" } }`. Participant `summary`:
+
+```json
+{
+  "rank": { "id": 3, "name": "Adventurer" },
+  "balance": 20,
+  "earned": 40,
+  "activities": { "completed": 1, "total": 1, "percent": 100 },
+  "badges": [{ "id": 9, "name": "Secret Star", "isSecret": true }],
+  "items": { "owned": 2, "purchased": 1, "used": 0 }
+}
+```
+
+`rank` is `null` when the student has no rank. Activity counts match the completion list in the same report.
 
 ### Group gamification report
 **Endpoint:** `GET /api/groups/:groupId/reports/gamification`

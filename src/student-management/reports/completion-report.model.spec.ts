@@ -54,8 +54,27 @@ describe('completion report model', () => {
         },
       },
     };
-    expect(renderCompletionsCsv(report)).toBe(
-      '\uFEFFStudent;Stage;Activity;Completed\r\n'
+    expect(renderCompletionsCsv({
+      ...report,
+      summary: {
+        rank: { id: 3, name: 'Adventurer' },
+        balance: 20,
+        earned: 40,
+        activities: { completed: 1, total: 2, percent: 50 },
+        badges: [{ id: 9, name: 'Star', isSecret: true }],
+        items: { owned: 2, purchased: 1, used: 0 },
+      },
+    })).toBe(
+      '\uFEFFRank;Adventurer\r\n'
+      + 'Balance;20\r\n'
+      + 'Earned;40\r\n'
+      + 'Activities;1/2 (50%)\r\n'
+      + 'Badges;Star (secret)\r\n'
+      + 'Items owned;2\r\n'
+      + 'Items purchased;1\r\n'
+      + 'Items used;0\r\n'
+      + '\r\n'
+      + 'Student;Stage;Activity;Completed\r\n'
       + 'Kowalski Jan;Stage 1;Act 1;1\r\n'
       + 'Kowalski Jan;Stage 2;Act 2;0\r\n',
     );

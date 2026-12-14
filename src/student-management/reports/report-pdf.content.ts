@@ -11,7 +11,17 @@ import type {
   GroupReportStudent,
   GroupShopReport,
 } from '../group-gamification-report.types';
-import type { CompletionMatrixReport, CompletionReportActivity, CompletionReportStudent } from './completion-report.types';
+import type {
+  CompletionMatrixReport,
+  CompletionReportActivity,
+  CompletionReportStudent,
+  ParticipantReportSummary,
+} from './completion-report.types';
+import {
+  emptyParticipantSummary,
+  formatParticipantActivityCounts,
+  formatParticipantItemCounts,
+} from './participant-report-summary';
 import {
   completionPercent,
   filterGamificationStudents,
@@ -238,14 +248,14 @@ function buildParticipant(lang: ReportLang, report: CompletionMatrixReport): Bui
     : `${person.surname} ${person.name}`.trim();
   const nickname = person?.nickname ? `@${person.nickname}` : '';
   const title = lang === ReportLang.En ? `Participant report: ${name}` : `Raport uczestnika: ${name}`;
+  const summary = report.summary ?? emptyParticipantSummary(student?.completed ?? 0, student?.total ?? 0);
   const stages = groupCompletionStages(report.activities);
   const content: PdfNode[] = [
     ...titleBlock(lang, title, report.group.name, report.generatedAt, [
       pdfText(`${name} ${nickname}`.trim()),
-      student === undefined
-        ? ''
-        : `${completionPercent(student.completed, student.total)}% (${student?.completed ?? 0}/${student?.total ?? 0})`,
     ].filter((line) => line.length > 0)),
+    heading(lang === ReportLang.En ? 'Summary' : 'Podsumowanie'),
+    ...participantSummaryRows(lang, summary),
   ];
   if (stages.length === 0) {
     content.push({ text: lang === ReportLang.En ? 'No activities.' : 'Brak aktywności.', margin: [0, 4, 0, 0] });
@@ -269,6 +279,31 @@ function buildParticipant(lang: ReportLang, report: CompletionMatrixReport): Bui
     generatedAt: report.generatedAt,
     content,
   };
+}
+
+function participantSummaryRows(lang: ReportLang, summary: ParticipantReportSummary): PdfNode[] {
+  const none = lang === ReportLang.En ? 'none' : 'brak';
+  const badges = summary.badges.length === 0
+    ? none
+    : summary.badges.map((badge) => {
+      const secret = badge.isSecret ? (lang === ReportLang.En ? ' (secret)' : ' (tajna)') : '';
+      return `${badge.name}${secret}`;
+    }).join(', ');
+  return [
+    kpiRow([
+      [lang === ReportLang.En ? 'Rank' : 'Ranga', summary.rank?.name ?? none],
+      [lang === ReportLang.En ? 'Balance' : 'Saldo', String(summary.balance)],
+      [lang === ReportLang.En ? 'Earned' : 'Zdobyte', String(summary.earned)],
+    ]),
+    kpiRow([
+      [lang === ReportLang.En ? 'Activities' : 'Aktywności', formatParticipantActivityCounts(summary)],
+      [lang === ReportLang.En ? 'Badges' : 'Odznaki', badges],
+      [
+        lang === ReportLang.En ? 'Items (owned/purchased/used)' : 'Przedmioty (posiadane/kupione/użyte)',
+        formatParticipantItemCounts(summary),
+      ],
+    ]),
+  ];
 }
 
 function shopSections(lang: ReportLang, report: GroupShopReport, includePurchases: boolean): PdfNode[] {

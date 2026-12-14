@@ -156,6 +156,14 @@ export class GroupGamificationReportService {
   /** Returns the group gamification report as JSON. */
   async getGroupGamificationReport(req: Request, groupId: number): Promise<GroupGamificationReport> {
     await this.authorize(req, groupId);
+    return this.loadGamificationReportModel(groupId);
+  }
+
+  /**
+   * Assembled gamification model for a group the caller already authorized.
+   * Used by the participant report so rank/balance/badges/items match the group report.
+   */
+  async loadGamificationReportModel(groupId: number): Promise<GroupGamificationReport> {
     const rows = await this.loadGamificationRows(groupId);
     return this.assembleGamificationReport(rows);
   }

@@ -161,7 +161,7 @@ A4 landscape for gamification, shop, completions, and stage. A4 portrait for a p
 | Gamification | Title `Raport grupy` / `Group report`, filters line, KPIs, rank distribution, participants, activities by stage, matrix in blocks of at most 14 columns with an A1…An legend, then shop totals and the item table (no purchase log). |
 | Shop | Totals, item table (unlisted and extra-life notes), purchase log when `detail=1`. |
 | Completions / stage | Filters line for the whole model, completion % per activity, then the same matrix. |
-| Participant | Name and nickname. Status per activity, grouped by stage. The model has no rank and no completion dates, so the PDF does not invent them. |
+| Participant | Name and nickname. **Podsumowanie / Summary** with labeled Rank, Balance, Earned, Activities `x/y (%)`, Badges, and Items (owned/purchased/used). Empty activities still print `Brak aktywności.` / `No activities.` Completion dates are not queried. |
 
 The student cap is 2000 on the assembled model, before PDF filters. A larger group returns `413`. Shop reports have no student list and are not capped that way.
 
