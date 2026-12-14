@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { POST_CONTENT_MAX_LENGTH } from '../../constants/post-constants';
 import type {
   GroupTemplateActivity,
   GroupTemplateBadge,
@@ -327,9 +328,15 @@ function sanitizePosts(rawPosts: unknown[], prefix: string): GroupTemplatePost[]
     if (!isPlainRecord(entry)) {
       throw new BadRequestException(`${ctx} must be an object`);
     }
+    const content = readNullableString(entry.content, `${ctx}.content`);
+    if (content !== null && content.length > POST_CONTENT_MAX_LENGTH) {
+      throw new BadRequestException(
+        `${ctx}.content exceeds maximum length of ${POST_CONTENT_MAX_LENGTH}`,
+      );
+    }
     return {
       title: readNullableString(entry.title, `${ctx}.title`),
-      content: readNullableString(entry.content, `${ctx}.content`),
+      content,
     };
   });
 }
