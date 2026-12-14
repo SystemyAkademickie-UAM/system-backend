@@ -1,9 +1,7 @@
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, open, readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
-
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,55 +10,51 @@ import type { Request } from 'express';
 import { In, Repository } from 'typeorm';
 
 import { AdminAccessService } from '../admin-access.service';
-import {
-  DRIVE_MAX_FILE_BYTES,
-  DRIVE_MIME_SNIFF_BYTES,
-  resolveDriveStorageRoot,
-} from '../../constants/drive-service-constants';
+import { AUTH_SCHEMA, EDUCATION_SCHEMA } from '../../constants/database-schema-constants';
+import { DRIVE_MAX_FILE_BYTES } from '../../constants/drive-service-constants';
 import {
   ESTIMATED_BANNER_AVERAGE_BYTES,
+  ORGANIZATION_STORAGE_ENTRY_REFERENCE_FILE_CAP,
   resolveOrganizationStorageQuotaBytes,
   resolveServerStoragePoolBytes,
+  STORAGE_FILE_IN_USE_CODE,
 } from '../../constants/organization-storage-constants';
+import {
+  ORGANIZATION_LOG_CATEGORY_ORGANIZATION,
+  ORGANIZATION_LOG_FILE_KIND_FILE,
+  ORGANIZATION_LOG_FILE_KIND_IMAGE,
+  ORGANIZATION_LOG_KIND_FILE_REMOVED,
+} from '../../constants/organization-log-constants';
 import {
   ADMINISTRATOR_ROLE_NAME,
   LECTURER_ROLE_NAME,
   STUDENT_ROLE_NAME,
 } from '../../constants/role-name-constants';
 import { AccountEntity } from '../../database/entities/account.entity';
-import { DriveEntity } from '../../database/entities/drive.entity';
 import { GroupEntity } from '../../database/entities/group.entity';
 import { OrganizationEntity } from '../../database/entities/organization.entity';
 import { OrganizationLogEntity } from '../../database/entities/organization-log.entity';
+import { PostEntity } from '../../database/entities/post.entity';
 import { UserEntity } from '../../database/entities/user.entity';
+import { DriveService } from '../../drive/drive-service';
 import {
+  OrganizationStorageFile,
+  OrganizationStorageUsageService,
+} from '../../drive/organization-storage-usage.service';
+import { OrganizationLogService } from '../../organization-log/organization-log.service';
+import {
+  DeleteOrganizationStorageFileResponseDto,
   OrganizationDashboardDetailDto,
   OrganizationStorageDetailDto,
   StorageFileItemDto,
 } from './dto/admin-organization-storage.dto';
 
-const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function detectMimeTypeFromBuffer(buffer: Buffer): string {
-  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-    return 'image/png';
-  }
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  if (buffer.length >= 6 && buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46) {
-    return 'image/gif';
-  }
-  if (buffer.length >= 12 && buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50) {
-    return 'image/webp';
-  }
-  return 'application/octet-stream';
-}
-
 @Injectable()
 export class AdminOrganizationStorageService {
   constructor(
     private readonly adminAccessService: AdminAccessService,
+    private readonly storageUsage: OrganizationStorageUsageService,
+    private readonly organizationLogService: OrganizationLogService,
     @InjectRepository(OrganizationEntity)
     private readonly organizationRepository: Repository<OrganizationEntity>,
     @InjectRepository(AccountEntity)
@@ -69,10 +63,10 @@ export class AdminOrganizationStorageService {
     private readonly userRepository: Repository<UserEntity>,
     @InjectRepository(GroupEntity)
     private readonly groupRepository: Repository<GroupEntity>,
-    @InjectRepository(DriveEntity)
-    private readonly driveRepository: Repository<DriveEntity>,
     @InjectRepository(OrganizationLogEntity)
     private readonly organizationLogRepository: Repository<OrganizationLogEntity>,
+    @InjectRepository(PostEntity)
+    private readonly postRepository: Repository<PostEntity>,
   ) {}
 
   /**
@@ -122,7 +116,9 @@ export class AdminOrganizationStorageService {
     }
 
     // 3. Storage metrics
-    const storageFiles = await this.scanOrganizationFiles(organizationId);
+    const storageFiles = await this.storageUsage.scanOrganizationFiles(organizationId, {
+      syncLegacyCopies: true,
+    });
     const quotaBytes = Number(org.storageQuotaBytes) || resolveOrganizationStorageQuotaBytes();
     const serverTotalPoolBytes = resolveServerStoragePoolBytes();
     let usedBytes = 0;
@@ -216,7 +212,9 @@ export class AdminOrganizationStorageService {
     await this.adminAccessService.resolveAccountDeletionActor(req, organizationId);
     const org = await this.assertOrganizationActive(organizationId);
 
-    const rawFiles = await this.scanOrganizationFiles(organizationId);
+    const rawFiles = await this.storageUsage.scanOrganizationFiles(organizationId, {
+      syncLegacyCopies: true,
+    });
     const quotaBytes = Number(org.storageQuotaBytes) || resolveOrganizationStorageQuotaBytes();
     const serverTotalPoolBytes = resolveServerStoragePoolBytes();
 
@@ -253,158 +251,55 @@ export class AdminOrganizationStorageService {
   }
 
   /**
-   * Scans disk directory `<DRIVE_STORAGE_ROOT>/drive/<organizationId>`, finds lecturer group banners, and falls back / syncs with `services.drive`.
+   * Deletes one stored file for an organization administrator.
+   * Missing files are a successful no-op. A group banner requires `force`.
    */
-  private async scanOrganizationFiles(
+  async deleteOrganizationFile(
+    req: Request,
     organizationId: number,
-  ): Promise<Array<{ ref: string; size: number; mimeType: string; createdAt: Date }>> {
-    const driveRoot = join(resolveDriveStorageRoot(), 'drive');
-    const orgFolder = join(driveRoot, String(organizationId));
-    const diskFiles: Array<{ ref: string; size: number; mimeType: string; createdAt: Date }> = [];
-    const scannedRefs = new Set<string>();
-
-    // 1. Scan primary organization directory: storage/drive/<organizationId>
-    if (existsSync(orgFolder)) {
-      try {
-        const entries = await readdir(orgFolder, { withFileTypes: true });
-        for (const entry of entries) {
-          if (!entry.isFile()) {
-            continue;
-          }
-          const filename = entry.name.trim();
-          if (!UUID_V4_REGEX.test(filename)) {
-            continue;
-          }
-          const filePath = join(orgFolder, filename);
-          try {
-            const fileStat = await stat(filePath);
-            const handle = await open(filePath, 'r');
-            const header = Buffer.alloc(DRIVE_MIME_SNIFF_BYTES);
-            await handle.read(header, 0, DRIVE_MIME_SNIFF_BYTES, 0);
-            await handle.close();
-            const mimeType = detectMimeTypeFromBuffer(header);
-            diskFiles.push({
-              ref: filename,
-              size: fileStat.size,
-              mimeType,
-              createdAt: fileStat.birthtime ?? fileStat.mtime,
-            });
-            scannedRefs.add(filename);
-          } catch {
-            // Ignore unreadable or transient files
-          }
-        }
-      } catch {
-        // Ignore directory read failure
-      }
+    ref: string,
+    force: boolean,
+  ): Promise<DeleteOrganizationStorageFileResponseDto> {
+    const actor = await this.adminAccessService.resolveAccountDeletionActor(req, organizationId);
+    if (!DriveService.isValidDriveRef(ref)) {
+      throw new BadRequestException('Invalid driveRef format — expected UUID v4');
     }
-
-    // 2. Discover banners belonging to groups created by lecturers of this organization
-    try {
-      const teacherAccounts = await this.accountRepository.find({
-        where: { organizationId, role: LECTURER_ROLE_NAME },
-      });
-      const teacherAccountIds = teacherAccounts.map((a) => a.id);
-      if (teacherAccountIds.length > 0) {
-        const groups = await this.groupRepository.find({
-          where: { teacherAccountId: In(teacherAccountIds) },
-          select: ['id', 'imageRef'],
+    await this.assertOrganizationActive(organizationId);
+    return this.storageUsage.withOrganizationLock(organizationId, async () => {
+      const plan = await this.storageUsage.planRemoval(organizationId, ref);
+      if (plan.disposition === 'foreign') {
+        throw new NotFoundException('Drive object not found');
+      }
+      if (plan.disposition === 'owned' && plan.bannerGroups.length > 0 && !force) {
+        throw new HttpException(
+          { code: STORAGE_FILE_IN_USE_CODE, groups: plan.bannerGroups },
+          HttpStatus.CONFLICT,
+        );
+      }
+      let releasedBytes = 0;
+      if (plan.disposition === 'owned') {
+        await this.storageUsage.commitRemoval(organizationId, ref, plan);
+        releasedBytes = plan.releasedBytes;
+        await this.organizationLogService.record({
+          organizationId,
+          category: ORGANIZATION_LOG_CATEGORY_ORGANIZATION,
+          kind: ORGANIZATION_LOG_KIND_FILE_REMOVED,
+          actorUserId: actor.userId,
+          fileKind: plan.mimeType.startsWith('image/')
+            ? ORGANIZATION_LOG_FILE_KIND_IMAGE
+            : ORGANIZATION_LOG_FILE_KIND_FILE,
+          fileName: ref,
+          fileSizeBytes: releasedBytes,
         });
-
-        for (const group of groups) {
-          const bannerRef = group.imageRef?.trim();
-          if (!bannerRef || !UUID_V4_REGEX.test(bannerRef) || scannedRefs.has(bannerRef)) {
-            continue;
-          }
-
-          let foundPath: string | null = null;
-          const directOrgPath = join(orgFolder, bannerRef);
-          const defaultPath = join(driveRoot, '1', bannerRef);
-
-          if (existsSync(directOrgPath)) {
-            foundPath = directOrgPath;
-          } else if (existsSync(defaultPath)) {
-            foundPath = defaultPath;
-          } else if (existsSync(driveRoot)) {
-            try {
-              const dirs = await readdir(driveRoot, { withFileTypes: true });
-              for (const dir of dirs) {
-                if (dir.isDirectory()) {
-                  const candidate = join(driveRoot, dir.name, bannerRef);
-                  if (existsSync(candidate)) {
-                    foundPath = candidate;
-                    break;
-                  }
-                }
-              }
-            } catch {
-              // Ignore traversal errors
-            }
-          }
-
-          if (foundPath) {
-            try {
-              const fileStat = await stat(foundPath);
-              const handle = await open(foundPath, 'r');
-              const header = Buffer.alloc(DRIVE_MIME_SNIFF_BYTES);
-              await handle.read(header, 0, DRIVE_MIME_SNIFF_BYTES, 0);
-              await handle.close();
-              const mimeType = detectMimeTypeFromBuffer(header);
-
-              if (foundPath !== directOrgPath) {
-                try {
-                  await mkdir(orgFolder, { recursive: true });
-                  await copyFile(foundPath, directOrgPath);
-                } catch {
-                  // Non-critical copy error
-                }
-              }
-
-              diskFiles.push({
-                ref: bannerRef,
-                size: fileStat.size,
-                mimeType,
-                createdAt: fileStat.birthtime ?? fileStat.mtime,
-              });
-              scannedRefs.add(bannerRef);
-            } catch {
-              // Ignore unreadable file
-            }
-          }
-        }
       }
-    } catch {
-      // Ignore group query failure
-    }
-
-    // 3. Also check database `services.drive` for any records not already scanned on disk
-    try {
-      const dbRecords = await this.driveRepository.find({
-        where: { organizationId },
-      });
-      for (const rec of dbRecords) {
-        if (!scannedRefs.has(rec.ref)) {
-          diskFiles.push({
-            ref: rec.ref,
-            size: rec.size,
-            mimeType: rec.mimeType,
-            createdAt: rec.createdAt,
-          });
-          scannedRefs.add(rec.ref);
-        }
-      }
-    } catch {
-      // Ignore DB errors if drive table is not populated
-    }
-
-    // Sort by creation date descending
-    diskFiles.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    return diskFiles;
+      const usage = await this.storageUsage.getUsage(organizationId, { syncLegacyCopies: false });
+      return { ref, releasedBytes, usage };
+    });
   }
 
   private async enrichFilesWithGroupContext(
     organizationId: number,
-    files: Array<{ ref: string; size: number; mimeType: string; createdAt: Date }>,
+    files: OrganizationStorageFile[],
   ): Promise<StorageFileItemDto[]> {
     if (files.length === 0) {
       return [];
@@ -452,7 +347,12 @@ export class AdminOrganizationStorageService {
       }
     }
 
-    return files.map((file) => {
+    const entryCounts = await this.countEntryReferences(
+      organizationId,
+      files.slice(0, ORGANIZATION_STORAGE_ENTRY_REFERENCE_FILE_CAP).map((file) => file.ref),
+    );
+
+    return files.map((file, index) => {
       const group = groupByImageRef.get(file.ref);
       let lecturerName: string | null = null;
       let lecturerEmail: string | null = null;
@@ -464,7 +364,7 @@ export class AdminOrganizationStorageService {
         }
       }
 
-      return {
+      const item: StorageFileItemDto = {
         ref: file.ref,
         fileName: file.ref,
         size: file.size,
@@ -476,8 +376,47 @@ export class AdminOrganizationStorageService {
         lecturerName,
         lecturerEmail,
         downloadUrl: `/api/drive/${file.ref}?organizationId=${organizationId}`,
+        usedAsBanner: group !== undefined,
       };
+      if (index < ORGANIZATION_STORAGE_ENTRY_REFERENCE_FILE_CAP) {
+        item.usedInEntries = entryCounts.get(file.ref) ?? 0;
+      }
+      return item;
     });
+  }
+
+  private async countEntryReferences(
+    organizationId: number,
+    refs: string[],
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (refs.length === 0) {
+      return counts;
+    }
+    const rows: Array<{ ref: string; count: number | string }> = await this.postRepository.query(
+      `
+      SELECT needle.ref AS ref, COUNT(post.id)::int AS count
+      FROM unnest($1::text[]) AS needle(ref)
+      INNER JOIN ${EDUCATION_SCHEMA}.posts post
+        ON post.content IS NOT NULL
+       AND position(('drive:' || needle.ref) IN post.content) > 0
+      INNER JOIN ${EDUCATION_SCHEMA}.groups grp
+        ON grp.id = post.group_id
+      INNER JOIN ${AUTH_SCHEMA}.accounts account
+        ON account.id = grp.teacher_account_id
+      WHERE account.organization_id = $2
+        AND account.role = $3
+      GROUP BY needle.ref
+      `,
+      [refs, organizationId, LECTURER_ROLE_NAME],
+    );
+    for (const row of rows) {
+      const count = Number(row.count);
+      if (Number.isFinite(count)) {
+        counts.set(row.ref, count);
+      }
+    }
+    return counts;
   }
 
   private async assertOrganizationActive(organizationId: number): Promise<OrganizationEntity> {

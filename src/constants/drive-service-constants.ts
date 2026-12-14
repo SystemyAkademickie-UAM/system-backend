@@ -21,8 +21,14 @@ export const DRIVE_MAX_FILE_BYTES = Number.isFinite(parsedMaxBytes)
 
 const parsedDefaultOrg = Number.parseInt(process.env.DRIVE_DEFAULT_ORGANIZATION_ID ?? '', 10);
 
-/** Fallback organization segment when the client omits `drive.organizationId`. */
+/** Fallback organization segment when a public read omits `organizationId`. */
 export const DRIVE_DEFAULT_ORGANIZATION_ID = Number.isFinite(parsedDefaultOrg) ? parsedDefaultOrg : 1;
+
+/** Entry-image upload. The file is optimized before it is stored. */
+export const DRIVE_PURPOSE_ENTRY = 'entry';
+
+/** Group banner upload. Bytes are stored unchanged. */
+export const DRIVE_PURPOSE_BANNER = 'banner';
 
 /** Root directory for stored drive files; on Linux use an absolute path (e.g. `/var/maq/storage`). */
 export function resolveDriveStorageRoot(): string {

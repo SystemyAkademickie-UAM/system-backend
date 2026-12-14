@@ -54,7 +54,9 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `DELETE /api/groups/:id/post/:postId` — lecturer: delete post
 - `GET /api/groups/:groupId/student-profile` — student group-scoped profile → `{ "studentAccountId", "groupId", "bio", "lives", "currency", ... }`; see [docs/api.md](./docs/api.md)
 - `PUT /api/groups/:groupId/student-profile/bio` / `PATCH /api/groups/:groupId/student-profile/bio` / `DELETE /api/groups/:groupId/student-profile/bio` — enrolled student: create, edit, or delete own group profile bio (`bio`: string 1–500 chars or `null`)
-- `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`); see [docs/api.md](./docs/api.md)
+- `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`). `drive.purpose: "entry"` stores an optimized WebP; omit it for an unchanged banner. Quota is enforced. See [docs/api.md](./docs/api.md) and [docs/storage.md](./docs/storage.md)
+- `GET /api/storage/usage` — lecturer or administrator; quota and usage for the session organization
+- `DELETE /api/admin/organizations/:organizationId/storage/files/:ref` — administrator; delete one stored file (`?force=true` when it is a group banner)
 - `POST /api/stages` — stage CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)
 - `POST /api/activities` — activity CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)
 - `GET /api/groups/:groupId/activities/:activityId/completions` — lecturer: list student account IDs with activity completed

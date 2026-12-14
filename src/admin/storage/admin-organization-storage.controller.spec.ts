@@ -13,6 +13,7 @@ describe('AdminOrganizationStorageController', () => {
   let service: {
     getOrganizationDashboard: jest.Mock;
     getOrganizationStorage: jest.Mock;
+    deleteOrganizationFile: jest.Mock;
   };
 
   const req = {} as Request;
@@ -21,6 +22,7 @@ describe('AdminOrganizationStorageController', () => {
     service = {
       getOrganizationDashboard: jest.fn(),
       getOrganizationStorage: jest.fn(),
+      deleteOrganizationFile: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -61,5 +63,29 @@ describe('AdminOrganizationStorageController', () => {
 
     expect(service.getOrganizationStorage).toHaveBeenCalledWith(req, 1);
     expect(result).toBe(mockStorage);
+  });
+
+  it('delegates deleteFile and treats force=true as a boolean', async () => {
+    const ref = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+    const response = { ref, releasedBytes: 10, usage: { usedBytes: 0 } };
+    service.deleteOrganizationFile.mockResolvedValue(response);
+
+    const result = await controller.deleteFile(req, 1, ref, 'true');
+
+    expect(service.deleteOrganizationFile).toHaveBeenCalledWith(req, 1, ref, true);
+    expect(result).toBe(response);
+  });
+
+  it('delegates deleteFile with force omitted as false', async () => {
+    service.deleteOrganizationFile.mockResolvedValue({ ref: '3fa85f64-5717-4562-b3fc-2c963f66afa6' });
+
+    await controller.deleteFile(req, 1, '3fa85f64-5717-4562-b3fc-2c963f66afa6', undefined);
+
+    expect(service.deleteOrganizationFile).toHaveBeenCalledWith(
+      req,
+      1,
+      '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+      false,
+    );
   });
 });
