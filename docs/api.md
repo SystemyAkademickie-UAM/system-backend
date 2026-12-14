@@ -1768,6 +1768,8 @@ Item-table CSV (`detail=0`): `ItemId;Name;Categories;IsExtraLife;IsPublished;Lis
 
 Body: raw image bytes.
 
+Browsers may keep a deleted object for up to a day because of that cache header. Entry images are public in the same way as banners: the UUID is the secret, and image requests do not send a session cookie. See [storage.md](./storage.md).
+
 **Errors:**
 
 | Situation | HTTP | Description |
@@ -1799,7 +1801,7 @@ Response: `200 OK` with `Content-Type: image/png` and raw PNG bytes.
 | Field | Type | Rules |
 | ----- | ---- | ----- |
 | `json` | string | Stringified JSON (see below). |
-| `banner` | file | Required when `drive.method` is `post` (image bytes). |
+| `banner` | file | Required when `drive.method` is `post`. The field name stays `banner` for entry images as well as group banners. |
 
 **`json` string content**
 
@@ -1808,23 +1810,96 @@ Response: `200 OK` with `Content-Type: image/png` and raw PNG bytes.
 | `auth` | string | Auth token (same validation as groups). |
 | `drive.method` | string | `post` (upload) or `remove` (delete). |
 | `drive.driveRef` | string | Empty for `post`; object id / UUID for `remove`. |
-| `drive.size` | number | Client-reported size (validated/logic TBD); responses use stored or `0`. |
-| `drive.organizationId` | number (optional) | Path segment; defaults to `DRIVE_DEFAULT_ORGANIZATION_ID` from env. |
+| `drive.size` | number | Client-reported size. The response `size` is the stored byte length. |
+| `drive.organizationId` | number (optional) | Ignored. `post` and `remove` use the session organization only. |
+| `drive.purpose` | string (optional) | `entry` optimizes the upload (see below). Omit or send `banner` to store the bytes unchanged. |
+
+A lecturer session with no organization is the same JSON `403` as a missing lecturer session. The upload is not written.
 
 On **`post`**, the server writes the file to:
 
-`<DRIVE_STORAGE_ROOT>/drive/<organizationId>/<uuid>`
+`<DRIVE_STORAGE_ROOT>/drive/<session organization id>/<uuid>`
 
 using a new random UUID as the filename (and returns that value as `driveRef`).
 
-**Response:** `200 OK` with JSON body:
+**`purpose: "entry"`** accepts only PNG, JPEG, GIF, and WebP (magic bytes, not the filename). The stored file is always a WebP: EXIF orientation is applied, metadata is removed, and the image is resized to fit inside 1600×1600 without enlargement. Animated GIF/WebP stays animated WebP, up to 200 frames. The stored size is what counts against the organization quota. See [storage.md](./storage.md).
+
+**`purpose` omitted or `"banner"`** stores the uploaded bytes unchanged. The quota check still applies. Preset gallery banners and color banners do not call this endpoint.
+
+Every upload checks the organization quota **before** the file is written. If `usedBytes + stored size` is greater than the quota, nothing is written.
+
+**Response:** `200 OK` with JSON body on success (including the JSON `403` below). Quota and image errors are real HTTP errors.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `statusCode` | integer | `200` on success; `403` in JSON when the session is not a lecturer session (browser binding / token / role). |
+| `statusCode` | integer | `200` on success; `403` in JSON when the session is not a lecturer session, or the session has no organization. |
 | `method` | string | Echoes `post` or `remove`. |
 | `driveRef` | string | Stored object id (UUID for `post`). |
-| `size` | integer | Byte length on disk after `post`; `0` for `remove`. |
+| `size` | integer | Stored byte length after `post` (optimized size for `entry`); `0` for `remove`. |
+| `mimeType` | string | Present on `post`. Detected type for a banner; `image/webp` for an entry image. |
+| `originalSize` | integer | Present on `post`. Uploaded byte length, before optimization. |
+| `width` | integer or null | Present on `post`. Pixel width of the stored image when it can be read. |
+| `height` | integer or null | Present on `post`. Pixel height of one frame when it can be read. |
+
+**Errors (real HTTP status, not a JSON `statusCode` inside `200`):**
+
+| HTTP | `code` | When |
+| ---: | ------ | ---- |
+| `413` | `storage_quota_exceeded` | `usedBytes + requestedBytes` would exceed the organization quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. Nothing is stored. |
+| `415` | `unsupported_image_type` | `purpose` is `entry` and the bytes are not PNG, JPEG, GIF, or WebP. |
+| `422` | `image_dimensions_too_large` | `purpose` is `entry` and the image exceeds 40,000,000 pixels. |
+| `422` | `image_too_many_frames` | `purpose` is `entry` and an animation has more than 200 frames. |
+| `400` | | `json` is not the shape above, `purpose` is not `entry` or `banner`, or `banner` is missing for `post`. |
+
+### Storage usage (lecturer or administrator)
+
+**Endpoint:** `GET /api/storage/usage`
+
+Not under `/api/drive`, because `GET /api/drive/:driveRef` would treat `usage` as an object id.
+
+**Authorization:** lecturer or administrator session for the caller's own organization. A student, or a session with no organization, receives `403`.
+
+**Response:** `200 OK`
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `quotaBytes` | integer | Organization quota (`auth.organizations.storage_quota_bytes`, otherwise the configured default). |
+| `usedBytes` | integer | Bytes currently counted. See [storage.md](./storage.md). |
+| `availableBytes` | integer | `max(0, quotaBytes - usedBytes)`. |
+| `usagePercent` | number | `0`–`100`, one decimal. |
+| `maxFileSizeBytes` | integer | Multipart upload limit (`DRIVE_MAX_FILE_BYTES`, default 4 MiB). |
+| `entryImageMaxDimension` | integer | Longest side of a stored entry image (`1600`). |
+
+The scan behind this response is read-only. It does not copy or rewrite files.
+
+### Delete a stored file (organization administrator)
+
+**Endpoint:** `DELETE /api/admin/organizations/:organizationId/storage/files/:ref`
+
+**Authorization:** same as `GET /api/admin/organizations/:organizationId/storage` — super administrator, or administrator of that organization. Lecturers receive `403`.
+
+| Parameter | Description |
+| --------- | ----------- |
+| `organizationId` | Organization whose quota the file counts toward. |
+| `ref` | UUID v4 returned by `POST /api/drive`. |
+| `force` | Query `true` deletes a file that is still a group banner (`education.groups.image_ref`). |
+
+**Response:** `200 OK`
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `ref` | string | The UUID from the path. |
+| `releasedBytes` | integer | Bytes no longer counted. `0` when the file and `services.drive` row were already gone. |
+| `usage` | object | `quotaBytes`, `usedBytes`, `availableBytes`, `usagePercent`, `fileCount` after the delete. |
+
+Missing file and missing row are success (`releasedBytes: 0`), not an error. A ref that belongs to another organization is `404` and is not deleted. A ref used as a group banner is `409` with body `{ "code": "file_in_use", "groups": [{ "id", "name" }] }` unless `force=true`. References inside post markdown never block deletion; the entry shows the missing-image placeholder.
+
+`GET /api/admin/organizations/:organizationId/storage` file objects also include:
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `usedInEntries` | integer (optional) | Posts of this organization's groups whose content contains `drive:<ref>`. Present for the first 500 files. |
+| `usedAsBanner` | boolean | `true` when a group in this organization uses the file as `image_ref`. |
 
 ---
 

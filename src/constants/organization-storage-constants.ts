@@ -27,6 +27,21 @@ export const ORGANIZATION_STORAGE_QUOTA_MB_MAX = 5120;
 /** Estimated average banner file size in bytes (1.5 MiB). */
 export const ESTIMATED_BANNER_AVERAGE_BYTES = 1.5 * 1024 * 1024;
 
+/** How long one organization's file scan may be reused. */
+export const ORGANIZATION_STORAGE_USAGE_CACHE_TTL_MS = 10_000;
+
+/**
+ * Maximum stored files for which the admin list counts `drive:<ref>` mentions in posts.
+ * Files past this cap omit `usedInEntries`.
+ */
+export const ORGANIZATION_STORAGE_ENTRY_REFERENCE_FILE_CAP = 500;
+
+/** HTTP body `code` when an upload would exceed the organization quota. */
+export const STORAGE_QUOTA_EXCEEDED_CODE = 'storage_quota_exceeded';
+
+/** HTTP body `code` when an administrator deletes a file that is a group banner. */
+export const STORAGE_FILE_IN_USE_CODE = 'file_in_use';
+
 /**
  * Resolves the configured storage quota per organization in bytes.
  * Reads ORGANIZATION_STORAGE_QUOTA_BYTES or ORGANIZATION_STORAGE_QUOTA_MB,

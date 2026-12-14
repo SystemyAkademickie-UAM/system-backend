@@ -46,7 +46,7 @@ describe('DriveService', () => {
   describe('handleDrive remove', () => {
     it('does not delete a file when driveRef is not a UUID', async () => {
       const sessionService = {
-        resolveSubjectFromRequest: jest.fn().mockResolvedValue({ userId: 1 }),
+        resolveSubjectFromRequest: jest.fn().mockResolvedValue({ userId: 1, organizationId: 1 }),
       };
       const userRolesService = {
         userHasRole: jest.fn().mockResolvedValue(true),

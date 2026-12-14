@@ -33,6 +33,42 @@ export class StorageFileItemDto {
 
   @ApiProperty({ description: 'Relative URL to fetch or preview the image' })
   downloadUrl: string;
+
+  @ApiPropertyOptional({
+    description: 'Posts in this organization whose markdown contains drive:<ref>. Omitted past the first 500 files.',
+  })
+  usedInEntries?: number;
+
+  @ApiPropertyOptional({ description: 'True when a group in this organization uses the file as its banner' })
+  usedAsBanner?: boolean;
+}
+
+export class OrganizationStorageUsageDto {
+  @ApiProperty({ description: 'Storage quota allocated to this organization in bytes' })
+  quotaBytes: number;
+
+  @ApiProperty({ description: 'Currently used disk space in bytes' })
+  usedBytes: number;
+
+  @ApiProperty({ description: 'Remaining available disk space in bytes' })
+  availableBytes: number;
+
+  @ApiProperty({ description: 'Disk space usage percentage (0-100)' })
+  usagePercent: number;
+
+  @ApiProperty({ description: 'Number of stored files counted toward the quota' })
+  fileCount: number;
+}
+
+export class DeleteOrganizationStorageFileResponseDto {
+  @ApiProperty({ description: 'Drive UUID that was deleted, or that was already absent' })
+  ref: string;
+
+  @ApiProperty({ description: 'Bytes no longer counted toward the quota. Zero when nothing was stored.' })
+  releasedBytes: number;
+
+  @ApiProperty({ description: 'Organization usage after the delete', type: OrganizationStorageUsageDto })
+  usage: OrganizationStorageUsageDto;
 }
 
 export class OrganizationStorageDetailDto {

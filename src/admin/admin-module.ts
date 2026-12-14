@@ -11,7 +11,9 @@ import { GroupTemplateEntity } from '../database/entities/group-template.entity'
 import { IdpCertificateEntity } from '../database/entities/idp-certificate.entity';
 import { OrganizationEntity } from '../database/entities/organization.entity';
 import { OrganizationLogEntity } from '../database/entities/organization-log.entity';
+import { PostEntity } from '../database/entities/post.entity';
 import { UserEntity } from '../database/entities/user.entity';
+import { DriveModule } from '../drive/drive-module';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { AdminAccessService } from './admin-access.service';
 import { AccountRemovalService } from './accounts/account-removal.service';
@@ -44,7 +46,9 @@ import { AdminGroupTemplatesService } from './group-templates/admin-group-templa
       GroupTemplateEntity,
       DriveEntity,
       OrganizationLogEntity,
+      PostEntity,
     ]),
+    DriveModule,
     AuthTokenSessionModule,
     LoginModule,
     SessionModule,

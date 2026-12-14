@@ -2,21 +2,27 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
+import { AccountEntity } from '../database/entities/account.entity';
 import { DriveEntity } from '../database/entities/drive.entity';
+import { GroupEntity } from '../database/entities/group.entity';
+import { OrganizationEntity } from '../database/entities/organization.entity';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { OrganizationLogModule } from '../organization-log/organization-log.module';
 import { DriveController } from './drive-controller';
 import { DriveService } from './drive-service';
+import { ImageOptimizerService } from './image-optimizer.service';
+import { OrganizationStorageUsageService } from './organization-storage-usage.service';
+import { StorageUsageController } from './storage-usage.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([DriveEntity]),
+    TypeOrmModule.forFeature([DriveEntity, OrganizationEntity, AccountEntity, GroupEntity]),
     AuthTokenSessionModule,
     UserRolesModule,
     OrganizationLogModule,
   ],
-  controllers: [DriveController],
-  providers: [DriveService],
-  exports: [DriveService],
+  controllers: [DriveController, StorageUsageController],
+  providers: [DriveService, ImageOptimizerService, OrganizationStorageUsageService],
+  exports: [DriveService, OrganizationStorageUsageService],
 })
 export class DriveModule {}

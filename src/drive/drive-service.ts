@@ -3,7 +3,15 @@ import { existsSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { Repository } from 'typeorm';
@@ -14,9 +22,14 @@ import {
   DRIVE_API_JSON_STATUS_FORBIDDEN,
   DRIVE_API_JSON_STATUS_OK,
   DRIVE_DEFAULT_ORGANIZATION_ID,
+  DRIVE_MAX_FILE_BYTES,
   DRIVE_MIME_SNIFF_BYTES,
+  DRIVE_PURPOSE_BANNER,
+  DRIVE_PURPOSE_ENTRY,
   resolveDriveStorageRoot,
 } from '../constants/drive-service-constants';
+import { ENTRY_IMAGE_MAX_DIMENSION, ENTRY_IMAGE_OUTPUT_MIME } from '../constants/image-optimizer-constants';
+import { STORAGE_QUOTA_EXCEEDED_CODE } from '../constants/organization-storage-constants';
 import {
   ORGANIZATION_LOG_CATEGORY_ORGANIZATION,
   ORGANIZATION_LOG_FILE_KIND_FILE,
@@ -24,11 +37,15 @@ import {
   ORGANIZATION_LOG_KIND_FILE_REMOVED,
   ORGANIZATION_LOG_KIND_FILE_STORED,
 } from '../constants/organization-log-constants';
-import { LECTURER_ROLE_NAME } from '../constants/role-name-constants';
+import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME } from '../constants/role-name-constants';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
+import { ImageOptimizerService } from './image-optimizer.service';
+import { OrganizationStorageUsageService } from './organization-storage-usage.service';
 
 type DriveHttpMethod = 'post' | 'remove';
+
+type DrivePurpose = typeof DRIVE_PURPOSE_ENTRY | typeof DRIVE_PURPOSE_BANNER;
 
 type DriveCommandPayload = {
   auth?: string;
@@ -37,6 +54,7 @@ type DriveCommandPayload = {
     driveRef: string;
     size: number;
     organizationId?: number;
+    purpose?: DrivePurpose;
   };
 };
 
@@ -45,6 +63,19 @@ export type DriveHandleResponseBody = {
   method: DriveHttpMethod;
   driveRef: string;
   size: number;
+  mimeType?: string;
+  originalSize?: number;
+  width?: number | null;
+  height?: number | null;
+};
+
+export type StorageUsageResponse = {
+  quotaBytes: number;
+  usedBytes: number;
+  availableBytes: number;
+  usagePercent: number;
+  maxFileSizeBytes: number;
+  entryImageMaxDimension: number;
 };
 
 type DriveHandleInput = {
@@ -82,7 +113,16 @@ function parseDriveCommandJson(raw: unknown): DriveCommandPayload | null {
   const driveRefValue = driveValue['driveRef'];
   const sizeValue = driveValue['size'];
   const organizationIdValue = driveValue['organizationId'];
+  const purposeValue = driveValue['purpose'];
   if (methodValue !== 'post' && methodValue !== 'remove') {
+    return null;
+  }
+  if (
+    purposeValue !== undefined
+    && purposeValue !== null
+    && purposeValue !== DRIVE_PURPOSE_ENTRY
+    && purposeValue !== DRIVE_PURPOSE_BANNER
+  ) {
     return null;
   }
   if (typeof driveRefValue !== 'string' || typeof sizeValue !== 'number' || !Number.isFinite(sizeValue)) {
@@ -106,26 +146,21 @@ function parseDriveCommandJson(raw: unknown): DriveCommandPayload | null {
       driveRef: driveRefValue,
       size: sizeValue,
       organizationId,
+      purpose: purposeValue === DRIVE_PURPOSE_ENTRY || purposeValue === DRIVE_PURPOSE_BANNER
+        ? purposeValue
+        : undefined,
     },
   };
 }
 
-function resolveOrganizationId(
-  payload: DriveCommandPayload,
-  subjectOrganizationId?: number | null,
-): number {
-  if (payload.drive.organizationId !== undefined && payload.drive.organizationId !== null) {
-    return payload.drive.organizationId;
+function sessionOrganizationId(organizationId: number | null | undefined): number | null {
+  if (organizationId === null || organizationId === undefined) {
+    return null;
   }
-  if (
-    subjectOrganizationId !== undefined &&
-    subjectOrganizationId !== null &&
-    Number.isFinite(subjectOrganizationId) &&
-    subjectOrganizationId > 0
-  ) {
-    return subjectOrganizationId;
+  if (!Number.isFinite(organizationId) || organizationId <= 0) {
+    return null;
   }
-  return DRIVE_DEFAULT_ORGANIZATION_ID;
+  return organizationId;
 }
 
 function buildAbsoluteDriveObjectPath(organizationId: number, objectId: string): string {
@@ -166,7 +201,38 @@ export class DriveService {
     @Optional()
     @InjectRepository(DriveEntity)
     private readonly driveRepository?: Repository<DriveEntity>,
+    @Optional() private readonly imageOptimizer?: ImageOptimizerService,
+    @Optional() private readonly storageUsage?: OrganizationStorageUsageService,
   ) { }
+
+  /**
+   * Lecturer or organization-administrator usage for the session's own organization.
+   */
+  async getStorageUsage(req: Request): Promise<StorageUsageResponse> {
+    const subject = await this.sessionService.resolveSubjectFromRequest(req);
+    const organizationId = sessionOrganizationId(subject?.organizationId);
+    if (subject === null || organizationId === null || !this.storageUsage) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
+    const isAdministrator = await this.userRolesService.userHasRoleInOrganization(
+      subject.userId,
+      organizationId,
+      ADMINISTRATOR_ROLE_NAME,
+    );
+    if (!isLecturer && !isAdministrator) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const usage = await this.storageUsage.getUsage(organizationId, { syncLegacyCopies: false });
+    return {
+      quotaBytes: usage.quotaBytes,
+      usedBytes: usage.usedBytes,
+      availableBytes: usage.availableBytes,
+      usagePercent: usage.usagePercent,
+      maxFileSizeBytes: DRIVE_MAX_FILE_BYTES,
+      entryImageMaxDimension: ENTRY_IMAGE_MAX_DIMENSION,
+    };
+  }
 
   async handleDrive(input: DriveHandleInput): Promise<DriveHandleResponseBody> {
     const payload = parseDriveCommandJson(input.jsonField);
@@ -174,11 +240,10 @@ export class DriveService {
       throw new BadRequestException('json form field must be a valid JSON string');
     }
     const subject = await this.sessionService.resolveSubjectFromRequest(input.req, payload.auth);
-    const organizationId = resolveOrganizationId(payload, subject?.organizationId);
-    const isAllowed =
-      subject !== null &&
-      (await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME));
-    if (!isAllowed) {
+    const isLecturer = subject !== null
+      && (await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME));
+    const organizationId = sessionOrganizationId(subject?.organizationId);
+    if (!isLecturer || subject === null || organizationId === null) {
       return {
         statusCode: DRIVE_API_JSON_STATUS_FORBIDDEN,
         method: payload.drive.method,
@@ -187,23 +252,26 @@ export class DriveService {
       };
     }
     if (payload.drive.method === 'post') {
-      const stored = await this.postObject(organizationId, input.bannerFile);
+      const stored = await this.postObject(organizationId, input.bannerFile, payload.drive.purpose);
+      const loggedMime = payload.drive.purpose === DRIVE_PURPOSE_ENTRY
+        ? (stored.mimeType ?? '')
+        : (input.bannerFile?.mimetype ?? stored.mimeType ?? '');
       await this.recordFile(
-        subject?.organizationId ?? null,
-        subject?.userId ?? null,
+        organizationId,
+        subject.userId,
         ORGANIZATION_LOG_KIND_FILE_STORED,
-        input.bannerFile?.mimetype ?? '',
+        loggedMime,
         input.bannerFile?.originalname ?? stored.driveRef,
         stored.size,
       );
       return stored;
     }
     const removedFacts = await this.readStoredFacts(organizationId, payload.drive.driveRef);
-    const removed = await this.removeObject(organizationId, payload.drive.driveRef);
+    const removed = await this.removeStoredObject(organizationId, payload.drive.driveRef);
     if (removedFacts !== null) {
       await this.recordFile(
-        subject?.organizationId ?? null,
-        subject?.userId ?? null,
+        organizationId,
+        subject.userId,
         ORGANIZATION_LOG_KIND_FILE_REMOVED,
         removedFacts.mimeType,
         payload.drive.driveRef,
@@ -216,37 +284,102 @@ export class DriveService {
   private async postObject(
     organizationId: number,
     bannerFile: Express.Multer.File | undefined,
+    purpose: DrivePurpose | undefined,
   ): Promise<DriveHandleResponseBody> {
     if (!bannerFile) {
       throw new BadRequestException('banner file is required for method post');
     }
+    const originalSize = bannerFile.buffer.length;
+    const isEntry = purpose === DRIVE_PURPOSE_ENTRY;
+    let bytes = bannerFile.buffer;
+    let mimeType = detectMimeType(bannerFile.buffer);
+    let width: number | null = null;
+    let height: number | null = null;
+    if (isEntry) {
+      if (!this.imageOptimizer) {
+        throw new BadRequestException('entry image optimizer is not available');
+      }
+      const optimized = await this.imageOptimizer.optimize(bannerFile.buffer);
+      bytes = optimized.buffer;
+      mimeType = ENTRY_IMAGE_OUTPUT_MIME;
+      width = optimized.width;
+      height = optimized.height;
+    } else if (this.imageOptimizer) {
+      const dimensions = await this.imageOptimizer.readDimensions(bannerFile.buffer);
+      width = dimensions.width;
+      height = dimensions.height;
+    }
     const objectId = randomUUID();
     const absolutePath = buildAbsoluteDriveObjectPath(organizationId, objectId);
-    await mkdir(dirname(absolutePath), { recursive: true });
-    await writeFile(absolutePath, bannerFile.buffer);
-    const stats = await stat(absolutePath);
-    const mimeType = detectMimeType(bannerFile.buffer);
-
-    if (this.driveRepository) {
+    await this.withOrganizationLock(organizationId, async () => {
+      await this.assertQuota(organizationId, bytes.length);
+      await mkdir(dirname(absolutePath), { recursive: true });
+      await writeFile(absolutePath, bytes);
       try {
-        await this.driveRepository.save({
+        await this.driveRepository?.save({
           ref: objectId,
-          size: stats.size,
+          size: bytes.length,
           mimeType: mimeType.slice(0, 32),
           createdAt: new Date(),
           organizationId,
         });
-      } catch {
-        // DB logging should not block file upload
+      } catch (error) {
+        if (isEntry) {
+          await unlink(absolutePath).catch(() => undefined);
+          throw error;
+        }
+        // Banner uploads keep the previous behavior: a database error does not fail the upload.
       }
-    }
-
+      this.storageUsage?.invalidate(organizationId);
+    });
     return {
       statusCode: DRIVE_API_JSON_STATUS_OK,
       method: 'post',
       driveRef: objectId,
-      size: stats.size,
+      size: bytes.length,
+      mimeType,
+      originalSize,
+      width,
+      height,
     };
+  }
+
+  private async removeStoredObject(
+    organizationId: number,
+    driveRef: string,
+  ): Promise<DriveHandleResponseBody> {
+    return this.withOrganizationLock(organizationId, async () => {
+      const removed = await this.removeObject(organizationId, driveRef);
+      this.storageUsage?.invalidate(organizationId);
+      return removed;
+    });
+  }
+
+  private async assertQuota(organizationId: number, requestedBytes: number): Promise<void> {
+    if (!this.storageUsage) {
+      throw new BadRequestException('organization storage usage is not available');
+    }
+    const usage = await this.storageUsage.getUsage(organizationId, { syncLegacyCopies: false });
+    if (usage.usedBytes + requestedBytes > usage.quotaBytes) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+          code: STORAGE_QUOTA_EXCEEDED_CODE,
+          quotaBytes: usage.quotaBytes,
+          usedBytes: usage.usedBytes,
+          availableBytes: usage.availableBytes,
+          requestedBytes,
+        },
+        HttpStatus.PAYLOAD_TOO_LARGE,
+      );
+    }
+  }
+
+  private async withOrganizationLock<T>(organizationId: number, action: () => Promise<T>): Promise<T> {
+    if (!this.storageUsage) {
+      return action();
+    }
+    return this.storageUsage.withOrganizationLock(organizationId, action);
   }
 
   private async removeObject(organizationId: number, driveRef: string): Promise<DriveHandleResponseBody> {
