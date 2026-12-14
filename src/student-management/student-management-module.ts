@@ -16,7 +16,6 @@ import { GamificationModule } from '../gamification/gamification-module';
 import { OrganizationLogModule } from '../organization-log/organization-log.module';
 import { BacklogModule } from '../backlog/backlog-module';
 import { GroupGamificationReportService } from './group-gamification-report.service';
-import { ReportPdfService } from './reports/report-pdf.service';
 import { ReportsService } from './reports-service';
 import { StudentBadgesService } from './student-badges-service';
 import { StudentManagementController } from './student-management-controller';
@@ -52,7 +51,6 @@ import { StudentProgressService } from './student-progress-service';
     StudentBadgesService,
     StudentProgressService,
     ReportsService,
-    ReportPdfService,
     GroupGamificationReportService,
   ],
 })

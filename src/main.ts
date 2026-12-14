@@ -9,7 +9,7 @@ import passport from 'passport';
 import { AppModule } from './app-module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
 import { ValidationExceptionFilter } from './common/filters/validation-exception.filter';
-import { buildCorsOptions } from './constants/cors-constants';
+import { readConfiguredCorsOrigins } from './constants/cors-constants';
 import { HTTP_HOST, HTTP_PORT } from './constants/server-constants';
 import { assertRequiredEnv } from './validate-env';
 import { setupSwagger } from './swagger/swagger-setup';
@@ -52,7 +52,12 @@ async function bootstrap(): Promise<void> {
   app.use(express.urlencoded({ extended: false }));
   app.use(cookieParser());
   app.use(passport.initialize());
-  app.enableCors(buildCorsOptions());
+  const corsOrigins = readConfiguredCorsOrigins();
+  app.enableCors({
+    origin: corsOrigins,
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new DatabaseExceptionFilter(), new ValidationExceptionFilter());
   app.useGlobalPipes(

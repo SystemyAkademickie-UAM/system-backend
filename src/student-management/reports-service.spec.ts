@@ -3,36 +3,49 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 
+import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { DataSource } from 'typeorm';
-import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
-import { GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE } from '../constants/group-report-constants';
+import { ActivityBacklogEntity } from '../database/entities/activity-backlog.entity';
+import { ActivityEntity } from '../database/entities/activity.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
-import { GroupAuthorizationService } from '../groups/group-authorization.service';
+import { UserRolesService } from '../user-roles/user-roles-service';
 import { ReportsService } from './reports-service';
+
+function mockSubject(userId: number): SessionSubject {
+  return { userId, activeRole: null, sessionId: 1, organizationId: 1 };
+}
 
 describe('ReportsService', () => {
   let service: ReportsService;
-  let authorize: jest.Mock;
+  let sessionService: jest.Mocked<SessionService>;
+  let userRolesService: jest.Mocked<UserRolesService>;
   let dataSourceQueryMock: jest.Mock;
-  let groupRepository: { findOne: jest.Mock };
-  let stageRepository: { findOne: jest.Mock };
-  let enrollmentRepository: { exist: jest.Mock };
+  let groupRepository: any;
+  let stageRepository: any;
+  let enrollmentRepository: any;
 
   const mockRequest = {} as Request;
 
   beforeEach(async () => {
     dataSourceQueryMock = jest.fn();
-    authorize = jest.fn().mockRejectedValue(new ForbiddenException('Not authorized'));
-    groupRepository = { findOne: jest.fn().mockResolvedValue({ id: 1, name: 'Quest Group' }) };
-    stageRepository = { findOne: jest.fn() };
+    const mockSessionService = {
+      resolveSubjectFromRequest: jest.fn(),
+    };
+    const mockUserRolesService = {
+      userHasRole: jest.fn(),
+      findAccountIdForRole: jest.fn(),
+    };
+    groupRepository = { exist: jest.fn() };
+    stageRepository = { exist: jest.fn() };
     enrollmentRepository = { exist: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ReportsService,
-        { provide: GroupAuthorizationService, useValue: { assertLecturerOwnsGroupFromRequest: authorize } },
+        { provide: SessionService, useValue: mockSessionService },
+        { provide: UserRolesService, useValue: mockUserRolesService },
         {
           provide: DataSource,
           useValue: { query: dataSourceQueryMock },
@@ -40,54 +53,49 @@ describe('ReportsService', () => {
         { provide: getRepositoryToken(GroupEntity), useValue: groupRepository },
         { provide: getRepositoryToken(StageEntity), useValue: stageRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
+        { provide: getRepositoryToken(ActivityEntity), useValue: {} },
+        { provide: getRepositoryToken(ActivityBacklogEntity), useValue: {} },
       ],
     }).compile();
 
     service = module.get<ReportsService>(ReportsService);
+    sessionService = module.get(SessionService);
+    userRolesService = module.get(UserRolesService);
   });
 
   describe('Authorization checks', () => {
-    it('should throw ForbiddenException when group authorization rejects the caller', async () => {
-      authorize.mockRejectedValue(new ForbiddenException('Not authorized'));
-      await expect(service.generateGroupReport(mockRequest, 1)).rejects.toThrow(ForbiddenException);
-    });
-
-    it('should throw ForbiddenException if lecturer is not group owner', async () => {
-      authorize.mockRejectedValue(new ForbiddenException('Not authorized to manage this group'));
+    it('should throw ForbiddenException if no subject is resolved', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(null);
       await expect(service.generateGroupReport(mockRequest, 1)).rejects.toThrow(
-        'Not authorized to manage this group',
+        ForbiddenException,
       );
     });
 
-    it('returns 404 when the group row is missing', async () => {
-      authorize.mockRejectedValue(new ForbiddenException(GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE));
-      await expect(service.generateGroupReport(mockRequest, 1)).rejects.toBeInstanceOf(NotFoundException);
+    it('should throw ForbiddenException if user lacks lecturer role', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      userRolesService.userHasRole.mockResolvedValue(false);
+      await expect(service.generateGroupReport(mockRequest, 1)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
-    it('allows an administrator or super when group authorization succeeds', async () => {
-      authorize.mockResolvedValue(99);
-      stageRepository.findOne.mockResolvedValue({ id: 2, name: 'Stage 2', groupId: 1 });
-      enrollmentRepository.exist.mockResolvedValue(true);
-      dataSourceQueryMock.mockImplementation(async (sql: string) => {
-        if (sql.includes('gamification.enrollments')) {
-          return [{ accountId: 101, name: 'Jan', surname: 'Kowalski', nickname: '' }];
-        }
-        if (sql.includes('education.activities')) {
-          return [{ stageId: 2, stageName: 'Stage 2', activityId: 30, activityName: 'Act 3' }];
-        }
-        return [];
-      });
-      await service.generateGroupReport(mockRequest, 1);
-      await service.generateStageReport(mockRequest, 1, 2);
-      await service.generateStudentReport(mockRequest, 1, 101);
-      expect(authorize).toHaveBeenCalledTimes(3);
-      expect(authorize).toHaveBeenCalledWith(mockRequest, 1);
+    it('should throw ForbiddenException if lecturer is not group owner', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      userRolesService.userHasRole.mockResolvedValue(true);
+      userRolesService.findAccountIdForRole.mockResolvedValue(10);
+      groupRepository.exist.mockResolvedValue(false);
+      await expect(service.generateGroupReport(mockRequest, 1)).rejects.toThrow(
+        'Not authorized to manage this group',
+      );
     });
   });
 
   describe('generateGroupReport', () => {
     beforeEach(() => {
-      authorize.mockResolvedValue(10);
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      userRolesService.userHasRole.mockResolvedValue(true);
+      userRolesService.findAccountIdForRole.mockResolvedValue(10);
+      groupRepository.exist.mockResolvedValue(true);
     });
 
     it('should build CSV with matrix of all students and activities', async () => {
@@ -119,48 +127,19 @@ describe('ReportsService', () => {
       expect(csv).toContain('Kowalski Jan (jkowal);1;0');
       expect(csv).toContain('Nowak Anna;0;1');
     });
-
-    it('returns a model and a header-only CSV when the group has no students or activities', async () => {
-      dataSourceQueryMock.mockResolvedValue([]);
-      const model = await service.loadGroupReport(mockRequest, 1);
-      expect(model.schemaVersion).toBe(1);
-      expect(model.students).toEqual([]);
-      expect(model.activities).toEqual([]);
-      expect(model.group).toEqual({ id: 1 + GROUP_RESPONSE_GROUP_ID_OFFSET, name: 'Quest Group' });
-      expect(model.scope).toEqual({ type: 'completions' });
-      const csv = await service.generateGroupReport(mockRequest, 1);
-      expect(csv).toBe('\uFEFFStudent\r\n');
-    });
-
-    it('counts zero completions for a student with no backlog rows', async () => {
-      dataSourceQueryMock.mockImplementation(async (sql: string) => {
-        if (sql.includes('gamification.enrollments')) {
-          return [{ accountId: 101, name: 'Jan', surname: 'Kowalski', nickname: '' }];
-        }
-        if (sql.includes('education.activities')) {
-          return [{ stageId: 1, stageName: 'Stage 1', activityId: 10, activityName: 'Act 1' }];
-        }
-        return [];
-      });
-      const model = await service.loadGroupReport(mockRequest, 1);
-      expect(model.students[0]).toMatchObject({
-        completed: 0,
-        total: 1,
-        activities: [{ activityId: 10, status: 'not_completed' }],
-      });
-      const csv = await service.generateGroupReport(mockRequest, 1);
-      expect(csv).toContain('Kowalski Jan;0');
-    });
   });
 
   describe('generateStageReport', () => {
     beforeEach(() => {
-      authorize.mockResolvedValue(10);
-      stageRepository.findOne.mockResolvedValue({ id: 2, name: 'Stage 2', groupId: 1 });
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      userRolesService.userHasRole.mockResolvedValue(true);
+      userRolesService.findAccountIdForRole.mockResolvedValue(10);
+      groupRepository.exist.mockResolvedValue(true);
+      stageRepository.exist.mockResolvedValue(true);
     });
 
     it('should throw NotFoundException if stage is not in group', async () => {
-      stageRepository.findOne.mockResolvedValue(null);
+      stageRepository.exist.mockResolvedValue(false);
       await expect(service.generateStageReport(mockRequest, 1, 99)).rejects.toThrow(
         NotFoundException,
       );
@@ -189,7 +168,10 @@ describe('ReportsService', () => {
 
   describe('generateStudentReport', () => {
     beforeEach(() => {
-      authorize.mockResolvedValue(10);
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      userRolesService.userHasRole.mockResolvedValue(true);
+      userRolesService.findAccountIdForRole.mockResolvedValue(10);
+      groupRepository.exist.mockResolvedValue(true);
       enrollmentRepository.exist.mockResolvedValue(true);
     });
 

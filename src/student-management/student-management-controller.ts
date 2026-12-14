@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -13,29 +14,13 @@ import {
   Query,
   Req,
   Res,
-  StreamableFile,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
-import { buildContentDisposition } from '../common/content-disposition.util';
 import { toInternalGroupId } from '../constants/group-api-constants';
-import { REPORT_CACHE_CONTROL, REPORT_CONTENT_TYPE_PDF, REPORT_NOSNIFF } from '../constants/group-report-constants';
 import { GroupGamificationReportService } from './group-gamification-report.service';
-import type { GroupGamificationReport, GroupShopReport } from './group-gamification-report.types';
-import { ShopReportDetailFlag } from './group-report-format';
-import { parseGamificationPdfFilters, type GamificationPdfFilterInput } from './reports/report-pdf.filters';
-import { ReportPdfService } from './reports/report-pdf.service';
-import { renderReport, reportDownloadFilename, type RenderedReport } from './reports/render-report';
-import { ReportDownloadFlag, ReportFormat, ReportLang } from './reports/report-format';
-import {
-  REPORT_TYPE_COMPLETIONS,
-  REPORT_TYPE_GAMIFICATION,
-  REPORT_TYPE_PARTICIPANT,
-  REPORT_TYPE_SHOP,
-  REPORT_TYPE_STAGE,
-  type ReportType,
-} from './reports/report-types';
+import { GroupReportFormat, ShopReportDetailFlag } from './group-report-format';
 import { ReportsService } from './reports-service';
 import { StudentBadgesService } from './student-badges-service';
 import { StudentManagementService } from './student-management-service';
@@ -59,7 +44,6 @@ export class StudentManagementController {
     private readonly studentProgressService: StudentProgressService,
     private readonly reportsService: ReportsService,
     private readonly groupGamificationReportService: GroupGamificationReportService,
-    private readonly reportPdfService: ReportPdfService,
     private readonly shopStudentService: ShopStudentService) {}
 
   // ── Part 1: Student list table ──────────────────────────────────────
@@ -299,145 +283,86 @@ export class StudentManagementController {
       activityId);
   }
 
-  // ── Part 4: Completion reports (group, stage, participant) ─────────
+  // ── Part 4: CSV reports ─────────────────────────────────────────────
 
   /**
-   * Group completions report. Defaults to CSV. format=csv|json|xml|pdf, lang=pl|en, download=1.
+   * Downloads a CSV report for the entire group (all students × all stages/activities).
    */
   @Get(':groupId/reports/group')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Group completions report for the owner lecturer, an administrator, or super' })
-  async getGroupReport(
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="report-group.csv"')
+  @ApiOperation({ summary: 'Download CSV report for the entire group' })
+  getGroupReport(
     @Param('groupId', ParseIntPipe) publicGroupId: number,
-    @Query('format', new ParseEnumPipe(ReportFormat, { optional: true })) format: ReportFormat | undefined,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @Query('lang', new ParseEnumPipe(ReportLang, { optional: true })) lang?: ReportLang,
-    @Query('download', new ParseEnumPipe(ReportDownloadFlag, { optional: true })) download?: ReportDownloadFlag,
-  ): Promise<unknown> {
-    const model = await this.reportsService.loadGroupReport(req, toInternalGroupId(publicGroupId));
-    return this.sendReport(
-      res,
-      REPORT_TYPE_COMPLETIONS,
-      model,
-      format ?? ReportFormat.Csv,
-      publicGroupId,
-      lang,
-      download,
-    );
+    @Req() req: Request): Promise<string> {
+    return this.reportsService.generateGroupReport(req, toInternalGroupId(publicGroupId));
   }
 
   /**
-   * Stage completions report. Defaults to CSV.
+   * Downloads a CSV report for a single stage (all students × activities from that stage).
    */
   @Get(':groupId/reports/stage/:stageId')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Stage completions report for the owner lecturer, an administrator, or super' })
-  async getStageReport(
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="report-stage.csv"')
+  @ApiOperation({ summary: 'Download CSV report for a single stage' })
+  getStageReport(
     @Param('groupId', ParseIntPipe) publicGroupId: number,
     @Param('stageId', ParseIntPipe) stageId: number,
-    @Query('format', new ParseEnumPipe(ReportFormat, { optional: true })) format: ReportFormat | undefined,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @Query('lang', new ParseEnumPipe(ReportLang, { optional: true })) lang?: ReportLang,
-    @Query('download', new ParseEnumPipe(ReportDownloadFlag, { optional: true })) download?: ReportDownloadFlag,
-  ): Promise<unknown> {
-    const model = await this.reportsService.loadStageReport(
+    @Req() req: Request): Promise<string> {
+    return this.reportsService.generateStageReport(
       req,
       toInternalGroupId(publicGroupId),
-      stageId,
-    );
-    return this.sendReport(
-      res,
-      REPORT_TYPE_STAGE,
-      model,
-      format ?? ReportFormat.Csv,
-      publicGroupId,
-      lang,
-      download,
-    );
+      stageId);
   }
 
   /**
-   * Participant progress report. Defaults to CSV.
+   * Downloads a CSV report for a single student (all stages/activities for one student).
    */
   @Get(':groupId/reports/student/:accountId')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Participant report for the owner lecturer, an administrator, or super' })
-  async getStudentReport(
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="report-student.csv"')
+  @ApiOperation({ summary: 'Download CSV report for a single student' })
+  getStudentReport(
     @Param('groupId', ParseIntPipe) publicGroupId: number,
     @Param('accountId', ParseIntPipe) accountId: number,
-    @Query('format', new ParseEnumPipe(ReportFormat, { optional: true })) format: ReportFormat | undefined,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-    @Query('lang', new ParseEnumPipe(ReportLang, { optional: true })) lang?: ReportLang,
-    @Query('download', new ParseEnumPipe(ReportDownloadFlag, { optional: true })) download?: ReportDownloadFlag,
-  ): Promise<unknown> {
-    const model = await this.reportsService.loadParticipantReport(
+    @Req() req: Request): Promise<string> {
+    return this.reportsService.generateStudentReport(
       req,
       toInternalGroupId(publicGroupId),
-      accountId,
-    );
-    return this.sendReport(
-      res,
-      REPORT_TYPE_PARTICIPANT,
-      model,
-      format ?? ReportFormat.Csv,
-      publicGroupId,
-      lang,
-      download,
-    );
+      accountId);
   }
 
   // ── Part 5: Group gamification and shop reports ────────────────────
   // reports/gamification supersedes reports/group when the full group state is needed.
 
   /**
-   * Whole-group gamification report. Defaults to JSON.
+   * Returns the whole-group gamification report as JSON, or a wide CSV when format=csv.
    */
   @Get(':groupId/reports/gamification')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Group gamification report for the lecturer, an administrator, or super' })
   async getGamificationReport(
     @Param('groupId', ParseIntPipe) publicGroupId: number,
-    @Query('format', new ParseEnumPipe(ReportFormat, { optional: true })) format: ReportFormat | undefined,
+    @Query('format', new ParseEnumPipe(GroupReportFormat, { optional: true })) format: GroupReportFormat | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-    @Query('lang', new ParseEnumPipe(ReportLang, { optional: true })) lang?: ReportLang,
-    @Query('download', new ParseEnumPipe(ReportDownloadFlag, { optional: true })) download?: ReportDownloadFlag,
-    @Query('rankId') rankId?: string,
-    @Query('stageId') stageId?: string,
-    @Query('onlyIncomplete') onlyIncomplete?: string,
-    @Query('q') q?: string,
   ): Promise<unknown> {
-    const resolvedFormat = format ?? ReportFormat.Json;
-    const internalGroupId = toInternalGroupId(publicGroupId);
-    const report = await this.groupGamificationReportService.getGroupGamificationReport(req, internalGroupId);
-    const filters: GamificationPdfFilterInput | undefined = resolvedFormat === ReportFormat.Pdf
-      ? { rankId, stageId, onlyIncomplete, q }
-      : undefined;
-    if (filters !== undefined) {
-      parseGamificationPdfFilters(report, filters);
-    }
-    const shop = filters === undefined
-      ? undefined
-      : await this.groupGamificationReportService.getGroupShopReport(req, internalGroupId, false);
-    return this.sendReport(
-      res,
-      REPORT_TYPE_GAMIFICATION,
-      report,
-      resolvedFormat,
-      publicGroupId,
-      lang,
-      download,
-      (model) => this.groupGamificationReportService.renderGamificationCsv(model as GroupGamificationReport),
-      filters,
-      shop,
+    const report = await this.groupGamificationReportService.getGroupGamificationReport(
+      req,
+      toInternalGroupId(publicGroupId),
     );
+    if ((format ?? GroupReportFormat.Json) === GroupReportFormat.Json) {
+      return report;
+    }
+    this.setCsvHeaders(res, `report-gamification-${publicGroupId}.csv`);
+    return this.groupGamificationReportService.renderGamificationCsv(report);
   }
 
   /**
-   * Group shop report. Defaults to JSON.
+   * Returns the group shop report as JSON, or a CSV when format=csv.
    * detail=1 adds the purchase log and, for CSV, replaces the item table with that log.
    */
   @Get(':groupId/reports/shop')
@@ -445,12 +370,10 @@ export class StudentManagementController {
   @ApiOperation({ summary: 'Group shop report for the lecturer, an administrator, or super' })
   async getShopReport(
     @Param('groupId', ParseIntPipe) publicGroupId: number,
-    @Query('format', new ParseEnumPipe(ReportFormat, { optional: true })) format: ReportFormat | undefined,
+    @Query('format', new ParseEnumPipe(GroupReportFormat, { optional: true })) format: GroupReportFormat | undefined,
     @Query('detail', new ParseEnumPipe(ShopReportDetailFlag, { optional: true })) detail: ShopReportDetailFlag | undefined,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-    @Query('lang', new ParseEnumPipe(ReportLang, { optional: true })) lang?: ReportLang,
-    @Query('download', new ParseEnumPipe(ReportDownloadFlag, { optional: true })) download?: ReportDownloadFlag,
   ): Promise<unknown> {
     const includePurchases = detail === ShopReportDetailFlag.On;
     const report = await this.groupGamificationReportService.getGroupShopReport(
@@ -458,69 +381,15 @@ export class StudentManagementController {
       toInternalGroupId(publicGroupId),
       includePurchases,
     );
-    return this.sendReport(
-      res,
-      REPORT_TYPE_SHOP,
-      report,
-      format ?? ReportFormat.Json,
-      publicGroupId,
-      lang,
-      download,
-      (model) => this.groupGamificationReportService.renderShopCsv(model as GroupShopReport),
-    );
+    if ((format ?? GroupReportFormat.Json) === GroupReportFormat.Json) {
+      return report;
+    }
+    this.setCsvHeaders(res, `report-shop-${publicGroupId}.csv`);
+    return this.groupGamificationReportService.renderShopCsv(report);
   }
 
-  private async sendReport(
-    res: Response,
-    type: ReportType,
-    model: object,
-    format: ReportFormat,
-    publicGroupId: number,
-    lang: ReportLang | undefined,
-    download: ReportDownloadFlag | undefined,
-    renderCsv?: (model: object) => string,
-    pdfFilters?: GamificationPdfFilterInput,
-    shop?: GroupShopReport,
-  ): Promise<unknown> {
-    const options = {
-      publicGroupId,
-      lang: lang ?? ReportLang.Pl,
-      download: download === ReportDownloadFlag.On,
-      renderCsv,
-    };
-    if (format === ReportFormat.Pdf) {
-      const filename = reportDownloadFilename(type, model, format, options);
-      const buffer = await this.reportPdfService.render({
-        type,
-        model,
-        lang: options.lang,
-        filters: pdfFilters,
-        shop,
-      });
-      this.applyReportHeaders(res, {
-        body: buffer,
-        contentType: REPORT_CONTENT_TYPE_PDF,
-        attachment: true,
-        filename,
-      });
-      return new StreamableFile(buffer, {
-        type: REPORT_CONTENT_TYPE_PDF,
-        disposition: buildContentDisposition(filename),
-        length: buffer.length,
-      });
-    }
-    const rendered = renderReport(type, model, format, options);
-    this.applyReportHeaders(res, rendered);
-    return rendered.body;
-  }
-
-  private applyReportHeaders(res: Response, rendered: RenderedReport): void {
-    res.setHeader('Cache-Control', REPORT_CACHE_CONTROL);
-    res.setHeader('X-Content-Type-Options', REPORT_NOSNIFF);
-    res.setHeader('Content-Type', rendered.contentType);
-    if (!rendered.attachment || rendered.filename === undefined) {
-      return;
-    }
-    res.setHeader('Content-Disposition', buildContentDisposition(rendered.filename));
+  private setCsvHeaders(res: Response, filename: string): void {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   }
 }

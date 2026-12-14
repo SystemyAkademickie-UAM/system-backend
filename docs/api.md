@@ -418,6 +418,30 @@ Adjusts `gamification.student_stats.currency` and `totalEarned` like `POST .../a
 
 ---
 
+## CSV Reports (lecturer)
+
+Generates and downloads CSV reports containing student progress matrices (activity completions).
+Responses have `Content-Type: text/csv` and a `Content-Disposition` attachment header. CSV separator is `;`.
+
+**Authorization:** lecturer + soft auth. Caller must own the group.
+
+**Endpoint:** `GET /api/groups/:groupId/reports/group`
+Downloads a report for the entire group. Rows = all students, Columns = all stage/activity pairs.
+
+**Endpoint:** `GET /api/groups/:groupId/reports/stage/:stageId`
+Downloads a report restricted to a single stage. Rows = all students, Columns = activities from that stage.
+
+**Endpoint:** `GET /api/groups/:groupId/reports/student/:accountId`
+Downloads a flat report for a single student. Columns: `Student;Stage;Activity;Completed`.
+
+**Endpoint:** `GET /api/groups/:groupId/reports/gamification?format=json|csv`
+Whole-group gamification report. Default `format=json`. `format=csv` downloads `report-gamification-<groupId>.csv` (`;`, UTF-8 BOM). JSON example, field notes and CSV columns: **Group gamification report** in the later CSV Reports section.
+
+**Endpoint:** `GET /api/groups/:groupId/reports/shop?format=json|csv&detail=0|1`
+Group shop report. `detail=1` adds the purchase log. CSV filename `report-shop-<groupId>.csv`. JSON example, field notes and CSV columns: **Group shop report** in the later CSV Reports section.
+
+---
+
 ## User groups (student & lecturer)
 
 Retrieves groups the authenticated user belongs to: student enrollments and lecturer-owned groups.
@@ -1610,66 +1634,37 @@ Deletes the rank. Students who had this rank get `rank_id = NULL` (“Brak”) b
 
 ---
 
-## Reports
+## CSV Reports (lecturer)
 
-Five group reports, each on its existing URL. No new paths. `format` is `csv`, `json`, `xml`, or `pdf`. `lang` is `pl` (default) or `en`. File names, XML, PDF layout, and filter rules: [docs/reports.md](./reports.md).
+Downloads CSV files tracking student activity completions. The endpoints return `text/csv; charset=utf-8` with a UTF-8 BOM (`\uFEFF`) to ensure Excel on Windows opens them correctly, and uses semicolons (`;`) for the Polish locale.
 
-**Auth:** soft token (`maq_auth` cookie or `Authorization: Bearer`; `X-Browser-ID` is not required). Every report allows the group's lecturer, an organization administrator, or super. A missing group is `404`.
+**Auth:** **Soft** token resolution — `maq_auth` cookie **or** `Authorization: Bearer` header; **`X-Browser-ID` is not required**. Caller must be a **lecturer** who **owns** the group.
 
-| Report | Path | Default | Extra query |
-| --- | --- | --- | --- |
-| Completions | `GET /api/groups/:groupId/reports/group` | `csv` | — |
-| Stage | `GET /api/groups/:groupId/reports/stage/:stageId` | `csv` | — |
-| Participant | `GET /api/groups/:groupId/reports/student/:accountId` | `csv` | — |
-| Gamification | `GET /api/groups/:groupId/reports/gamification` | `json` | PDF only: `rankId`, `stageId`, `onlyIncomplete`, `q` |
-| Shop | `GET /api/groups/:groupId/reports/shop` | `json` | `detail=0` (default) or `detail=1` |
+**Errors:**
+- `403 Forbidden`: Token missing/invalid, caller is not a lecturer, or caller is not the group owner.
+- `404 Not Found`: The specified stage or student does not exist within the group.
 
-`download=1` makes JSON a pretty-printed (2 spaces) attachment. CSV, XML, and PDF are always attachments. `download=0` or any other `download` value is `400`, as is an unknown `format`, `lang`, or `detail`.
+### Group Report
+**Endpoint:** `GET /api/groups/:groupId/reports/group`
 
-**File name:** `<raport|report>-<type>-<group-slug>-<YYYY-MM-DD>.<ext>`. The date is `generatedAt` in `Europe/Warsaw`. Examples: `raport-grupa-efef-2026-12-14.pdf`, `report-shop-efef-2026-12-14.xml`, `raport-etap-wprowadzenie-efef-2026-12-14.csv`.
+Downloads a matrix report for all students across all stages/activities.
 
-**Headers on every report response:** `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and the content type below. Attachments also send `Content-Disposition: attachment; filename="<ascii>"; filename*=UTF-8''<RFC 8187>`. CORS exposes `Content-Disposition`.
+### Stage Report
+**Endpoint:** `GET /api/groups/:groupId/reports/stage/:stageId`
 
-| Format | Content-Type |
-| --- | --- |
-| csv | `text/csv; charset=utf-8` |
-| json | `application/json; charset=utf-8` |
-| xml | `application/xml; charset=utf-8` |
-| pdf | `application/pdf` |
+Downloads a matrix report for all students, filtered to a single stage.
 
-CSV stays `;`, UTF-8 BOM, CRLF, and a formula guard. Column headers are not translated.
+### Student Report
+**Endpoint:** `GET /api/groups/:groupId/reports/student/:accountId`
 
-**Errors:** `400` invalid `format` / `lang` / `detail` / `download`, or (gamification PDF only) an unknown rank id, unknown stage id, or `onlyIncomplete` other than `0` or `1`. `403` not allowed. `404` group, stage, or participant missing. `413` a PDF of more than 2000 students. CSV, JSON, and XML ignore the PDF filter query parameters.
-
-### Completions, stage, and participant
-
-Same JSON model (`schemaVersion` is `1` only on these three). `group.id` is the public group id. A participant report has one student. A stage report sets `scope.stage`. CSV bytes of the three historical reports are unchanged aside from the file name: the group and stage files are a matrix (`Student` plus `<stage> > <activity>`), and the participant file is `Student;Stage;Activity;Completed`.
-
-```json
-{
-  "schemaVersion": 1,
-  "generatedAt": "2026-12-14T10:00:00.000Z",
-  "group": { "id": 100007, "name": "Quest Group" },
-  "scope": { "type": "completions" },
-  "activities": [{ "id": 10, "stageId": 2, "stageName": "Quest", "name": "Walk" }],
-  "students": [{
-    "accountId": 11,
-    "name": "Jan",
-    "surname": "Kowalski",
-    "nickname": "",
-    "completed": 1,
-    "total": 1,
-    "activities": [{ "activityId": 10, "status": "completed" }]
-  }]
-}
-```
-
-Stage scope: `{ "type": "stage", "stage": { "id": 2, "name": "Quest" } }`. Participant scope: `{ "type": "participant", "participant": { "accountId": 11, "name": "Jan", "surname": "Kowalski", "nickname": "" } }`.
+Downloads a flat report for a single student.
 
 ### Group gamification report
 **Endpoint:** `GET /api/groups/:groupId/reports/gamification`
 
-**Query:** `format=json` (default), `csv`, `xml`, or `pdf`. PDF filters (`rankId`, `stageId`, `onlyIncomplete=1`, `q`) match the report page and are ignored by the other formats. `rankId=none` means participants with no rank. An unknown rank or stage id is `400`.
+**Auth:** owner lecturer, organization administrator, or super (`maq_session` / bearer). The three CSV endpoints above stay lecturer-owner only.
+
+**Query:** `format=json` (default) or `format=csv`. Any other value is `400`. Unknown group is `404`. Anyone else is `403`.
 
 JSON `group.id` is the **public** group id. Each student's `accountId` is the **internal** account id (not the public group id). `activities[]` is the column dictionary, including hidden activities (`isVisible: false`). Each student has `activities.items[]` keyed by `activityId` with `status` `completed` or `not_completed`, `completedAt`, and `reward`. There is no score column. `livesLost` is the sum of negative `LIVES_CHANGED` deltas. Secret badges are returned **unmasked** for the teacher. A student without a `student_stats` row is included with zero currency/earned and the group's starting lives. `items.owned` is current inventory. `items.purchased` and `items.usedHistory` come from `SHOP_PURCHASE` and `ITEM_USED` backlog events. An extra-life purchase is listed under purchased and has owned quantity 0. Malformed backlog JSON is skipped or treated as empty fields, never 500.
 
@@ -1708,7 +1703,7 @@ CSV is one row per student: `Student;Nickname;Rank;Currency;TotalEarned;Lives`, 
 ### Group shop report
 **Endpoint:** `GET /api/groups/:groupId/reports/shop`
 
-**Query:** `format=json` (default), `csv`, `xml`, or `pdf`, and `detail=0|1` (default `0`). `detail=1` adds `purchases[]` (`at`, `accountId`, `student`, `itemId`, `itemName`, `price`) to JSON, XML, and PDF. For CSV, `detail=1` downloads that log instead of the item table.
+**Query:** `format=json|csv` and `detail=0|1` (default `0`). `detail=1` adds `purchases[]` (`at`, `accountId`, `student`, `itemId`, `itemName`, `price`). For CSV, `detail=1` downloads that log instead of the item table.
 
 Each item has `itemId`, `name`, `categories`, `isExtraLife`, `isPublished`, `listed`, `basePrice`, `minPrice`, `stockQuantity` (`null` means unlimited), `perStudentLimit`, `purchasedCount`, `usedCount`, `ownedNow`, `revenue`, `buyers`, `lastPurchaseAt`. A backlog item whose catalog row was deleted is kept with `listed: false`. `totals` has `purchases`, `uses`, `revenue`, `distinctBuyers`, `itemsListed`, `itemsNeverBought`. `group.id` is the public group id. Purchase-log `accountId` is the internal student account id.
 

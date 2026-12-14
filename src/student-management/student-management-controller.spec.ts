@@ -4,8 +4,6 @@ import type { Request, Response } from 'express';
 
 import { GroupGamificationReportService } from './group-gamification-report.service';
 import { GroupReportFormat, ShopReportDetailFlag } from './group-report-format';
-import { ReportDownloadFlag, ReportFormat, ReportLang } from './reports/report-format';
-import { ReportPdfService } from './reports/report-pdf.service';
 import { ReportsService } from './reports-service';
 import { ShopStudentService } from '../gamification/shop-student-service';
 import { StudentBadgesService } from './student-badges-service';
@@ -33,7 +31,6 @@ describe('StudentManagementController gamification reports', () => {
         { provide: StudentProgressService, useValue: {} },
         { provide: ReportsService, useValue: {} },
         { provide: GroupGamificationReportService, useValue: reports },
-        { provide: ReportPdfService, useValue: { render: jest.fn() } },
         { provide: ShopStudentService, useValue: {} },
       ],
     }).compile();
@@ -45,19 +42,13 @@ describe('StudentManagementController gamification reports', () => {
     const json = await controller.getGamificationReport(100007, undefined, request, response);
     expect(json).toEqual({ students: [] });
     expect(reports.getGroupGamificationReport).toHaveBeenCalledWith(request, 7);
-    const setHeader = response.setHeader as jest.Mock;
-    expect(setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
-    expect(setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
-    expect(setHeader).toHaveBeenCalledWith('Content-Type', 'application/json; charset=utf-8');
-    expect(setHeader.mock.calls.some((call) => call[0] === 'Content-Disposition')).toBe(false);
+    expect(response.setHeader).not.toHaveBeenCalled();
     const csv = await controller.getGamificationReport(100007, GroupReportFormat.Csv, request, response);
     expect(csv).toBe('csv');
-    expect(setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
-    expect(setHeader).toHaveBeenCalledWith(
+    expect(response.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+    expect(response.setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
-      expect.stringMatching(
-        /^attachment; filename="raport-grupa-group-100007-\d{4}-\d{2}-\d{2}\.csv"; filename\*=UTF-8''raport-grupa-group-100007-\d{4}-\d{2}-\d{2}\.csv$/,
-      ),
+      'attachment; filename="report-gamification-100007.csv"',
     );
   });
 
@@ -110,7 +101,7 @@ describe('StudentManagementController report query pipes', () => {
 
   it('returns 400 for a bad format on both report endpoints', async () => {
     await expect(transformFormat('xlsx')).rejects.toBeInstanceOf(BadRequestException);
-    await expect(transformFormat('html')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(transformFormat('pdf')).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('returns 400 for a bad detail on the shop report', async () => {
@@ -123,26 +114,5 @@ describe('StudentManagementController report query pipes', () => {
     await expect(transformFormat('csv')).resolves.toBe(GroupReportFormat.Csv);
     await expect(transformDetail('0')).resolves.toBe(ShopReportDetailFlag.Off);
     await expect(transformDetail('1')).resolves.toBe(ShopReportDetailFlag.On);
-  });
-
-  it('accepts xml and pdf and rejects a bad lang or download flag', async () => {
-    await expect(transformFormat('xml')).resolves.toBe(ReportFormat.Xml);
-    await expect(transformFormat('pdf')).resolves.toBe(ReportFormat.Pdf);
-    const langPipe = new ParseEnumPipe(ReportLang, { optional: true });
-    const downloadPipe = new ParseEnumPipe(ReportDownloadFlag, { optional: true });
-    const langMeta = { type: 'query' as const, metatype: String, data: 'lang' };
-    const downloadMeta = { type: 'query' as const, metatype: String, data: 'download' };
-    const transformLang = (value: string) =>
-      (langPipe as unknown as { transform: (input: string, meta: typeof langMeta) => Promise<unknown> })
-        .transform(value, langMeta);
-    const transformDownload = (value: string) =>
-      (downloadPipe as unknown as { transform: (input: string, meta: typeof downloadMeta) => Promise<unknown> })
-        .transform(value, downloadMeta);
-    await expect(transformLang('pl')).resolves.toBe(ReportLang.Pl);
-    await expect(transformLang('en')).resolves.toBe(ReportLang.En);
-    await expect(transformLang('de')).rejects.toBeInstanceOf(BadRequestException);
-    await expect(transformDownload('1')).resolves.toBe(ReportDownloadFlag.On);
-    await expect(transformDownload('0')).rejects.toBeInstanceOf(BadRequestException);
-    await expect(transformDownload('true')).rejects.toBeInstanceOf(BadRequestException);
   });
 });

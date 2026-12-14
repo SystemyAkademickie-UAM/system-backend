@@ -1,4 +1,8 @@
-export { ReportFormat as GroupReportFormat } from './reports/report-format';
+/** Response format for the group gamification and shop reports. */
+export enum GroupReportFormat {
+  Json = 'json',
+  Csv = 'csv',
+}
 
 /** Whether the shop report includes the purchase log. */
 export enum ShopReportDetailFlag {

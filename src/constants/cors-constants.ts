@@ -15,28 +15,6 @@ export const DEFAULT_CORS_ORIGINS: readonly string[] = [
   'http://127.0.0.1:3000',
 ];
 
-/** Response headers a cross-origin page is allowed to read. */
-export const CORS_EXPOSED_HEADERS = ['Content-Disposition'] as const;
-
-export const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
-
-/**
- * CORS options for `enableCors`. `exposedHeaders` lets the browser read the report file name.
- */
-export function buildCorsOptions(env: NodeJS.ProcessEnv = process.env): {
-  origin: string[];
-  credentials: true;
-  methods: string[];
-  exposedHeaders: string[];
-} {
-  return {
-    origin: readConfiguredCorsOrigins(env),
-    credentials: true,
-    methods: [...CORS_METHODS],
-    exposedHeaders: [...CORS_EXPOSED_HEADERS],
-  };
-}
-
 /**
  * Origins allowed by CORS: `CORS_ORIGIN` when set, otherwise {@link DEFAULT_CORS_ORIGINS}.
  */

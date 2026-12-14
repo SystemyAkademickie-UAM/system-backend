@@ -1,36 +1,53 @@
 import {
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, Repository } from 'typeorm';
 
-import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
-import { GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE } from '../constants/group-report-constants';
+import { SessionService } from '../auth/session/session.service';
+import { LECTURER_ROLE_NAME } from '../constants/role-name-constants';
+
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
-import { GroupAuthorizationService } from '../groups/group-authorization.service';
-import { buildCompletionReport } from './reports/completion-report.model';
-import type { CompletionSourceActivity, CompletionSourceStudent } from './reports/completion-report.model';
-import { renderCompletionsCsv } from './reports/completion-report-csv';
-import type { CompletionMatrixReport } from './reports/completion-report.types';
-import {
-  REPORT_TYPE_COMPLETIONS,
-  REPORT_TYPE_PARTICIPANT,
-  REPORT_TYPE_STAGE,
-} from './reports/report-types';
+import { UserRolesService } from '../user-roles/user-roles-service';
+import { serializeCsv } from './csv.util';
+
+/** Student row from the enrollment join query. */
+interface StudentRow {
+  accountId: number;
+  name: string;
+  surname: string;
+  nickname: string;
+}
+
+/** Flat stage + activity pair from the joined query. */
+interface StageActivityRow {
+  stageId: number;
+  stageName: string;
+  activityId: number;
+  activityName: string;
+}
 
 /**
- * Loads the completions, stage, and participant reports and renders their historical CSV.
- * Authorization matches the gamification report: owner lecturer, administrator, or super.
+ * Generates CSV reports for lecturer download.
+ *
+ * Three report scopes:
+ * - **Group** — all students × all stages/activities.
+ * - **Stage** — all students × activities from a single stage.
+ * - **Student** — one student × all stages/activities.
  */
 @Injectable()
 export class ReportsService {
+  private readonly logger = new Logger(ReportsService.name);
+
   constructor(
-    private readonly groupAuthorization: GroupAuthorizationService,
+    private readonly sessionService: SessionService,
+    private readonly userRolesService: UserRolesService,
     private readonly dataSource: DataSource,
     @InjectRepository(StageEntity)
     private readonly stageRepository: Repository<StageEntity>,
@@ -39,123 +56,54 @@ export class ReportsService {
     @InjectRepository(GroupEntity)
     private readonly groupRepository: Repository<GroupEntity>) {}
 
-  /** CSV for the entire group. Bytes match the pre-rework matrix. */
+  /**
+   * Generates a CSV report for the entire group.
+   * Rows = students, columns = stage/activity pairs, values = 1 (completed) or 0.
+   */
   async generateGroupReport(req: Request, groupId: number): Promise<string> {
-    const model = await this.loadGroupReport(req, groupId);
-    return renderCompletionsCsv(model);
+    await this.assertLecturerOwner(req, groupId);
+    const students = await this.fetchStudents(groupId);
+    const stageActivities = await this.fetchStageActivities(groupId);
+    const completions = await this.fetchCompletions(groupId);
+    return this.buildMatrixCsv(students, stageActivities, completions);
   }
 
-  /** CSV for one stage. Bytes match the pre-rework matrix. */
-  async generateStageReport(req: Request, groupId: number, stageId: number): Promise<string> {
-    const model = await this.loadStageReport(req, groupId, stageId);
-    return renderCompletionsCsv(model);
-  }
-
-  /** CSV for one participant. Bytes match the pre-rework flat report. */
-  async generateStudentReport(req: Request, groupId: number, accountId: number): Promise<string> {
-    const model = await this.loadParticipantReport(req, groupId, accountId);
-    return renderCompletionsCsv(model);
-  }
-
-  /** Group completions model (all students × all activities). */
-  async loadGroupReport(req: Request, groupId: number): Promise<CompletionMatrixReport> {
-    await this.authorize(req, groupId);
-    const [groupName, students, stageActivities, completions] = await Promise.all([
-      this.loadGroupName(groupId),
-      this.fetchStudents(groupId),
-      this.fetchStageActivities(groupId),
-      this.fetchCompletions(groupId),
-    ]);
-    return buildCompletionReport({
-      generatedAt: new Date().toISOString(),
-      publicGroupId: this.toPublicGroupId(groupId),
-      groupName,
-      scope: { type: REPORT_TYPE_COMPLETIONS },
-      students,
-      stageActivities,
-      completions,
-    });
-  }
-
-  /** Stage completions model (all students × activities of one stage). */
-  async loadStageReport(req: Request, groupId: number, stageId: number): Promise<CompletionMatrixReport> {
-    await this.authorize(req, groupId);
-    const stage = await this.requireStage(groupId, stageId);
-    const [groupName, students, stageActivities, completions] = await Promise.all([
-      this.loadGroupName(groupId),
-      this.fetchStudents(groupId),
-      this.fetchStageActivities(groupId, stageId),
-      this.fetchCompletions(groupId),
-    ]);
-    return buildCompletionReport({
-      generatedAt: new Date().toISOString(),
-      publicGroupId: this.toPublicGroupId(groupId),
-      groupName,
-      scope: { type: REPORT_TYPE_STAGE, stage: { id: stage.id, name: stage.name } },
-      students,
-      stageActivities,
-      completions,
-    });
-  }
-
-  /** Participant model (one student × all activities). */
-  async loadParticipantReport(
+  /**
+   * Generates a CSV report for a single stage within the group.
+   * Rows = students, columns = activities from that stage, values = 1 or 0.
+   */
+  async generateStageReport(
     req: Request,
     groupId: number,
-    accountId: number,
-  ): Promise<CompletionMatrixReport> {
-    await this.authorize(req, groupId);
+    stageId: number): Promise<string> {
+    await this.assertLecturerOwner(req, groupId);
+    await this.assertStageInGroup(groupId, stageId);
+    const students = await this.fetchStudents(groupId);
+    const stageActivities = await this.fetchStageActivities(groupId, stageId);
+    const completions = await this.fetchCompletions(groupId);
+    return this.buildMatrixCsv(students, stageActivities, completions);
+  }
+
+  /**
+   * Generates a CSV report for a single student across all stages/activities.
+   * Rows = stage/activity pairs, single value column = 1 or 0.
+   */
+  async generateStudentReport(
+    req: Request,
+    groupId: number,
+    accountId: number): Promise<string> {
+    await this.assertLecturerOwner(req, groupId);
     await this.assertEnrollmentExists(groupId, accountId);
-    const [groupName, student, stageActivities, completions] = await Promise.all([
-      this.loadGroupName(groupId),
-      this.fetchSingleStudent(groupId, accountId),
-      this.fetchStageActivities(groupId),
-      this.fetchCompletions(groupId, accountId),
-    ]);
-    return buildCompletionReport({
-      generatedAt: new Date().toISOString(),
-      publicGroupId: this.toPublicGroupId(groupId),
-      groupName,
-      scope: {
-        type: REPORT_TYPE_PARTICIPANT,
-        participant: {
-          accountId: student.accountId,
-          name: student.name,
-          surname: student.surname,
-          nickname: student.nickname,
-        },
-      },
-      students: [student],
-      stageActivities,
-      completions,
-    });
+    const student = await this.fetchSingleStudent(groupId, accountId);
+    const stageActivities = await this.fetchStageActivities(groupId);
+    const completions = await this.fetchCompletions(groupId, accountId);
+    return this.buildStudentCsv(student, stageActivities, completions);
   }
 
-  private toPublicGroupId(groupId: number): number {
-    return groupId + GROUP_RESPONSE_GROUP_ID_OFFSET;
-  }
+  // ── Data fetching ──────────────────────────────────────────────────
 
-  private async authorize(req: Request, groupId: number): Promise<void> {
-    try {
-      await this.groupAuthorization.assertLecturerOwnsGroupFromRequest(req, groupId);
-    } catch (err: unknown) {
-      if (err instanceof ForbiddenException && err.message === GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE) {
-        throw new NotFoundException(`Group ${groupId} not found`);
-      }
-      throw err;
-    }
-  }
-
-  private async loadGroupName(groupId: number): Promise<string> {
-    const group = await this.groupRepository.findOne({ where: { id: groupId } });
-    if (!group) {
-      throw new NotFoundException(`Group ${groupId} not found`);
-    }
-    return group.name;
-  }
-
-  private async fetchStudents(groupId: number): Promise<CompletionSourceStudent[]> {
-    return this.dataSource.query<CompletionSourceStudent[]>(
+  private async fetchStudents(groupId: number): Promise<StudentRow[]> {
+    return this.dataSource.query<StudentRow[]>(
       `SELECT
          a.id        AS "accountId",
          u.name      AS "name",
@@ -169,8 +117,10 @@ export class ReportsService {
       [groupId]);
   }
 
-  private async fetchSingleStudent(groupId: number, accountId: number): Promise<CompletionSourceStudent> {
-    const rows = await this.dataSource.query<CompletionSourceStudent[]>(
+  private async fetchSingleStudent(
+    groupId: number,
+    accountId: number): Promise<StudentRow> {
+    const rows = await this.dataSource.query<StudentRow[]>(
       `SELECT
          a.id        AS "accountId",
          u.name      AS "name",
@@ -191,15 +141,14 @@ export class ReportsService {
 
   private async fetchStageActivities(
     groupId: number,
-    stageId?: number,
-  ): Promise<CompletionSourceActivity[]> {
+    stageId?: number): Promise<StageActivityRow[]> {
     const params: number[] = [groupId];
     let stageFilter = '';
     if (stageId !== undefined) {
       stageFilter = ' AND s.id = $2';
       params.push(stageId);
     }
-    return this.dataSource.query<CompletionSourceActivity[]>(
+    return this.dataSource.query<StageActivityRow[]>(
       `SELECT
          s.id   AS "stageId",
          s.name AS "stageName",
@@ -212,14 +161,18 @@ export class ReportsService {
       params);
   }
 
-  private async fetchCompletions(groupId: number, accountId?: number): Promise<Set<string>> {
+  private async fetchCompletions(
+    groupId: number,
+    accountId?: number): Promise<Set<string>> {
     const params: number[] = [groupId];
     let accountFilter = '';
     if (accountId !== undefined) {
       accountFilter = ' AND account_id = $2';
       params.push(accountId);
     }
-    const rows = await this.dataSource.query<Array<{ account_id: number; activity_id: number }>>(
+    const rows = await this.dataSource.query<
+      Array<{ account_id: number; activity_id: number }>
+    >(
       `SELECT account_id, activity_id
        FROM analytics.activity_backlog
        WHERE group_id = $1${accountFilter}`,
@@ -231,15 +184,97 @@ export class ReportsService {
     return set;
   }
 
-  private async requireStage(groupId: number, stageId: number): Promise<StageEntity> {
-    const stage = await this.stageRepository.findOne({ where: { id: stageId, groupId } });
-    if (!stage) {
-      throw new NotFoundException(`Stage ${stageId} not found in group ${groupId}`);
+  // ── CSV building ───────────────────────────────────────────────────
+
+  private buildMatrixCsv(
+    students: StudentRow[],
+    stageActivities: StageActivityRow[],
+    completions: Set<string>): string {
+    const header = [
+      'Student',
+      ...stageActivities.map(
+        (sa) => `${sa.stageName} > ${sa.activityName}`),
+    ];
+    const rows: string[][] = [];
+    for (const student of students) {
+      const studentLabel = this.formatStudentName(student);
+      const cells = stageActivities.map((sa) =>
+        completions.has(`${student.accountId}:${sa.activityId}`) ? '1' : '0');
+      rows.push([studentLabel, ...cells]);
     }
-    return stage;
+    return serializeCsv(header, rows);
   }
 
-  private async assertEnrollmentExists(groupId: number, accountId: number): Promise<void> {
+  private buildStudentCsv(
+    student: StudentRow,
+    stageActivities: StageActivityRow[],
+    completions: Set<string>): string {
+    const studentLabel = this.formatStudentName(student);
+    const header = ['Student', 'Stage', 'Activity', 'Completed'];
+    const rows: string[][] = [];
+    for (const sa of stageActivities) {
+      const isCompleted = completions.has(
+        `${student.accountId}:${sa.activityId}`)
+        ? '1'
+        : '0';
+      rows.push([studentLabel, sa.stageName, sa.activityName, isCompleted]);
+    }
+    return serializeCsv(header, rows);
+  }
+
+  private formatStudentName(student: StudentRow): string {
+    const fullName = `${student.surname} ${student.name}`.trim();
+    if (student.nickname && student.nickname !== fullName) {
+      return `${fullName} (${student.nickname})`;
+    }
+    return fullName;
+  }
+
+  // ── Authorization & validation ─────────────────────────────────────
+
+  private async assertLecturerOwner(
+    req: Request,
+    groupId: number): Promise<void> {
+    const subject =
+      await this.sessionService.resolveSubjectFromRequest(req);
+    if (!subject) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const isLecturer = await this.userRolesService.userHasRole(
+      subject.userId,
+      LECTURER_ROLE_NAME);
+    if (!isLecturer) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
+      subject.userId,
+      LECTURER_ROLE_NAME);
+    if (lecturerAccountId === null) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const isOwner = await this.groupRepository.exist({
+      where: { id: groupId, teacherAccountId: lecturerAccountId },
+    });
+    if (!isOwner) {
+      throw new ForbiddenException('Not authorized to manage this group');
+    }
+  }
+
+  private async assertStageInGroup(
+    groupId: number,
+    stageId: number): Promise<void> {
+    const exists = await this.stageRepository.exist({
+      where: { id: stageId, groupId },
+    });
+    if (!exists) {
+      throw new NotFoundException(
+        `Stage ${stageId} not found in group ${groupId}`);
+    }
+  }
+
+  private async assertEnrollmentExists(
+    groupId: number,
+    accountId: number): Promise<void> {
     const exists = await this.enrollmentRepository.exist({
       where: { groupId, studentAccountId: accountId },
     });
