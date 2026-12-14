@@ -107,6 +107,11 @@ export class StudentBadgesService {
           enrollment.id,
           groupId,
           rewardAmount);
+        await this.backlogService.logEvent(groupId, accountId, 'STUDENT_BADGE_REVOKED', {
+          message: `Odebrano odznakę: ${badge.name}.`,
+          badgeId: badge.id,
+          badgeName: badge.name,
+        }, queryRunner.manager);
         isEarned = false;
         this.logger.log(`Badge ${badgeId} revoked from enrollment ${enrollment.id}`);
       } else {
@@ -126,6 +131,12 @@ export class StudentBadgesService {
           badgeId: badge.id,
           badgeName: badge.name,
           rewardAmount,
+        }, queryRunner.manager);
+        await this.backlogService.logEvent(groupId, accountId, 'STUDENT_BADGE_GRANTED', {
+          message: `Przyznano odznakę: ${badge.name}.`,
+          badgeId: badge.id,
+          badgeName: badge.name,
+          ...(rewardAmount > 0 ? { rewardAmount } : {}),
         }, queryRunner.manager);
         if (
           rankChange.previousRankId !== rankChange.newRankId
