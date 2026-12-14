@@ -1,6 +1,10 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 
-import { ImportGroupTemplatesDto } from '../dto/group-templates-json.dto';
+import { POST_CONTENT_MAX_LENGTH } from '../../constants/post-constants';
+import {
+  ImportGroupTemplateEntryDto,
+  ImportGroupTemplatesDto,
+} from '../dto/group-templates-json.dto';
 import {
   buildUniqueTemplateName,
   GROUP_TEMPLATE_JSON_FORMAT,
@@ -8,6 +12,9 @@ import {
   MAX_TEMPLATE_ITEMS_PER_SECTION,
   validateAndSanitizeTemplateData,
 } from './group-templates-json.validator';
+
+/** Template description cap on `ImportGroupTemplateEntryDto`. Distinct from post content. */
+const TEMPLATE_DESCRIPTION_MAX_LENGTH = 2000;
 
 function makeValidTemplateData() {
   return {
@@ -179,6 +186,51 @@ describe('group-templates-json.validator', () => {
       content: 'C',
     }));
     expect(() => validateAndSanitizeTemplateData(oversized, 0)).toThrow(BadRequestException);
+  });
+
+  it('accepts post content of 5000 characters and rejects 5001', () => {
+    const accepted = makeValidTemplateData();
+    accepted.posts = [{ title: 'T', content: 'a'.repeat(POST_CONTENT_MAX_LENGTH) }];
+    const sanitized = validateAndSanitizeTemplateData(accepted, 0);
+    expect(sanitized.posts[0].content).toHaveLength(POST_CONTENT_MAX_LENGTH);
+
+    const rejected = makeValidTemplateData();
+    rejected.posts = [{ title: 'T', content: 'a'.repeat(POST_CONTENT_MAX_LENGTH + 1) }];
+    expect(() => validateAndSanitizeTemplateData(rejected, 0)).toThrow(
+      new BadRequestException(
+        `templates[0].data.posts[0].content exceeds maximum length of ${POST_CONTENT_MAX_LENGTH}`,
+      ),
+    );
+  });
+
+  it('keeps the template description limit at 2000 characters', async () => {
+    const pipe = new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    });
+    const metatype = { type: 'body' as const, metatype: ImportGroupTemplateEntryDto };
+
+    const accepted = (await pipe.transform(
+      {
+        name: 'Szablon',
+        description: 'd'.repeat(TEMPLATE_DESCRIPTION_MAX_LENGTH),
+        data: {},
+      },
+      metatype,
+    )) as ImportGroupTemplateEntryDto;
+    expect(accepted.description).toHaveLength(TEMPLATE_DESCRIPTION_MAX_LENGTH);
+
+    await expect(
+      pipe.transform(
+        {
+          name: 'Szablon',
+          description: 'd'.repeat(TEMPLATE_DESCRIPTION_MAX_LENGTH + 1),
+          data: {},
+        },
+        metatype,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('generates collision-free unique names on repeated imports', () => {
