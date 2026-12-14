@@ -24,6 +24,7 @@ export interface StudentBadgeItem {
   storyDescription: string | null;
   rewardAmount: number | null;
   isEarned: boolean;
+  earnedAt: string | null;
 }
 
 /**
@@ -55,16 +56,25 @@ export class StudentBadgesService {
     const earnedBadges = await this.earnedBadgeRepository.find({
       where: { enrollmentId: enrollment.id },
     });
-    const earnedBadgeIds = new Set(earnedBadges.map((eb) => eb.badgeId));
-    const result: StudentBadgeItem[] = badges.map((badge) => ({
-      id: badge.id,
-      name: badge.name,
-      icon: badge.icon,
-      educationalDescription: badge.educationalDescription,
-      storyDescription: badge.storyDescription,
-      rewardAmount: badge.rewardAmount,
-      isEarned: earnedBadgeIds.has(badge.id),
-    }));
+    const earnedBadgeById = new Map<number, EarnedBadgeEntity>();
+    for (const eb of earnedBadges) {
+      if (eb.badgeId != null) {
+        earnedBadgeById.set(eb.badgeId, eb);
+      }
+    }
+    const result: StudentBadgeItem[] = badges.map((badge) => {
+      const earned = earnedBadgeById.get(badge.id);
+      return {
+        id: badge.id,
+        name: badge.name,
+        icon: badge.icon,
+        educationalDescription: badge.educationalDescription,
+        storyDescription: badge.storyDescription,
+        rewardAmount: badge.rewardAmount,
+        isEarned: Boolean(earned),
+        earnedAt: earned?.earnedAt instanceof Date ? earned.earnedAt.toISOString() : null,
+      };
+    });
     return { badges: result };
   }
 
