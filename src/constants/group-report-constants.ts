@@ -86,6 +86,18 @@ export const COMPLETION_MATRIX_CSV_STUDENT_HEADER = 'Student';
 /** Columns of the participant completion CSV. */
 export const PARTICIPANT_CSV_HEADERS = ['Student', 'Stage', 'Activity', 'Completed'] as const;
 
+/** English labels for the participant summary block (CSV is not translated). */
+export const PARTICIPANT_CSV_SUMMARY_RANK = 'Rank';
+export const PARTICIPANT_CSV_SUMMARY_BALANCE = 'Balance';
+export const PARTICIPANT_CSV_SUMMARY_EARNED = 'Earned';
+export const PARTICIPANT_CSV_SUMMARY_ACTIVITIES = 'Activities';
+export const PARTICIPANT_CSV_SUMMARY_BADGES = 'Badges';
+export const PARTICIPANT_CSV_SUMMARY_ITEMS_OWNED = 'Items owned';
+export const PARTICIPANT_CSV_SUMMARY_ITEMS_PURCHASED = 'Items purchased';
+export const PARTICIPANT_CSV_SUMMARY_ITEMS_USED = 'Items used';
+export const PARTICIPANT_CSV_SUMMARY_NONE = 'none';
+export const PARTICIPANT_CSV_SECRET_BADGE_SUFFIX = ' (secret)';
+
 export const REPORT_CONTENT_TYPE_CSV = 'text/csv; charset=utf-8';
 
 export const REPORT_CONTENT_TYPE_JSON = 'application/json; charset=utf-8';

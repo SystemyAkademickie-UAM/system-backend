@@ -41,6 +41,40 @@ export interface CompletionReportParticipantRef {
   readonly nickname: string;
 }
 
+/** Rank shown in the participant summary. `null` means the student has no rank. */
+export interface ParticipantReportRank {
+  readonly id: number;
+  readonly name: string;
+}
+
+/** Badge listed in the participant summary. Secret names stay unmasked. */
+export interface ParticipantReportBadge {
+  readonly id: number;
+  readonly name: string;
+  readonly isSecret: boolean;
+}
+
+/**
+ * Labeled summary for a participant report (JSON/XML/CSV/PDF share this object).
+ * Completions and stage reports omit it.
+ */
+export interface ParticipantReportSummary {
+  readonly rank: ParticipantReportRank | null;
+  readonly balance: number;
+  readonly earned: number;
+  readonly activities: {
+    readonly completed: number;
+    readonly total: number;
+    readonly percent: number;
+  };
+  readonly badges: readonly ParticipantReportBadge[];
+  readonly items: {
+    readonly owned: number;
+    readonly purchased: number;
+    readonly used: number;
+  };
+}
+
 /**
  * JSON model for group completions, one stage, or one participant.
  * `group.id` is the public group id. `schemaVersion` is allowed on these new models only.
@@ -59,4 +93,5 @@ export interface CompletionMatrixReport {
   };
   readonly activities: readonly CompletionReportActivity[];
   readonly students: readonly CompletionReportStudent[];
+  readonly summary?: ParticipantReportSummary;
 }

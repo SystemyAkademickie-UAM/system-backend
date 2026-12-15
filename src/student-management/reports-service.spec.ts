@@ -10,6 +10,7 @@ import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
+import { GroupGamificationReportService } from './group-gamification-report.service';
 import { ReportsService } from './reports-service';
 
 describe('ReportsService', () => {
@@ -33,6 +34,10 @@ describe('ReportsService', () => {
       providers: [
         ReportsService,
         { provide: GroupAuthorizationService, useValue: { assertLecturerOwnsGroupFromRequest: authorize } },
+        {
+          provide: GroupGamificationReportService,
+          useValue: { loadGamificationReportModel: jest.fn().mockResolvedValue({ students: [] }) },
+        },
         {
           provide: DataSource,
           useValue: { query: dataSourceQueryMock },
@@ -226,6 +231,9 @@ describe('ReportsService', () => {
 
       const csv = await service.generateStudentReport(mockRequest, 1, 101);
       
+      expect(csv).toContain('Rank;none');
+      expect(csv).toContain('Balance;0');
+      expect(csv).toContain('Activities;1/2 (50%)');
       expect(csv).toContain('Student;Stage;Activity;Completed');
       expect(csv).toContain('Kowalski Jan;Stage 1;Act 1;1');
       expect(csv).toContain('Kowalski Jan;Stage 2;Act 2;0');

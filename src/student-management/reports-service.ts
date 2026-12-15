@@ -13,10 +13,12 @@ import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
+import { GroupGamificationReportService } from './group-gamification-report.service';
 import { buildCompletionReport } from './reports/completion-report.model';
 import type { CompletionSourceActivity, CompletionSourceStudent } from './reports/completion-report.model';
 import { renderCompletionsCsv } from './reports/completion-report-csv';
 import type { CompletionMatrixReport } from './reports/completion-report.types';
+import { participantSummaryFromGamification } from './reports/participant-report-summary';
 import {
   REPORT_TYPE_COMPLETIONS,
   REPORT_TYPE_PARTICIPANT,
@@ -31,6 +33,7 @@ import {
 export class ReportsService {
   constructor(
     private readonly groupAuthorization: GroupAuthorizationService,
+    private readonly gamificationReports: GroupGamificationReportService,
     private readonly dataSource: DataSource,
     @InjectRepository(StageEntity)
     private readonly stageRepository: Repository<StageEntity>,
@@ -51,7 +54,7 @@ export class ReportsService {
     return renderCompletionsCsv(model);
   }
 
-  /** CSV for one participant. Bytes match the pre-rework flat report. */
+  /** CSV for one participant, including the labeled summary block. */
   async generateStudentReport(req: Request, groupId: number, accountId: number): Promise<string> {
     const model = await this.loadParticipantReport(req, groupId, accountId);
     return renderCompletionsCsv(model);
@@ -106,13 +109,14 @@ export class ReportsService {
   ): Promise<CompletionMatrixReport> {
     await this.authorize(req, groupId);
     await this.assertEnrollmentExists(groupId, accountId);
-    const [groupName, student, stageActivities, completions] = await Promise.all([
+    const [groupName, student, stageActivities, completions, gamification] = await Promise.all([
       this.loadGroupName(groupId),
       this.fetchSingleStudent(groupId, accountId),
       this.fetchStageActivities(groupId),
       this.fetchCompletions(groupId, accountId),
+      this.gamificationReports.loadGamificationReportModel(groupId),
     ]);
-    return buildCompletionReport({
+    const model = buildCompletionReport({
       generatedAt: new Date().toISOString(),
       publicGroupId: this.toPublicGroupId(groupId),
       groupName,
@@ -129,6 +133,15 @@ export class ReportsService {
       stageActivities,
       completions,
     });
+    const row = model.students[0];
+    return {
+      ...model,
+      summary: participantSummaryFromGamification(
+        gamification.students.find((entry) => entry.accountId === accountId),
+        row?.completed ?? 0,
+        row?.total ?? 0,
+      ),
+    };
   }
 
   private toPublicGroupId(groupId: number): number {

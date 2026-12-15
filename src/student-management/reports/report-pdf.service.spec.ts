@@ -119,6 +119,13 @@ describe('ReportPdfService', () => {
     expect(box.height).toBeGreaterThan(box.width);
     const participantText = (await extract(participant)).text.replace(/\s+/g, ' ');
     expect(participantText).toContain('Łękawska-Śródka Żaneta');
+    expect(participantText).toContain('Podsumowanie');
+    expect(participantText).toContain('Ranga');
+    expect(participantText).toContain('Saldo');
+    expect(participantText).toContain('Zdobyte');
+    expect(participantText).toContain('Aktywności');
+    expect(participantText).toContain('1/1 (100%)');
+    expect(participantText).not.toContain('0% (0/0)');
 
     const completions = await service.render({
       type: REPORT_TYPE_COMPLETIONS,
@@ -135,6 +142,42 @@ describe('ReportPdfService', () => {
     const shopText = (await extract(shop)).text.replace(/\s+/g, ' ');
     expect(shopText).toContain('Eliksir');
     expect(shopText).toContain('Żaneta');
+  });
+
+  it('labels the participant summary even when there are no activities', async () => {
+    const empty = buildCompletionReport({
+      generatedAt: GENERATED_AT,
+      publicGroupId: 100007,
+      groupName: 'Zażółć gęślą jaźń',
+      scope: { type: REPORT_TYPE_PARTICIPANT, participant: { accountId: 1, name: 'Żaneta', surname: 'Łękawska-Śródka', nickname: 'Ż' } },
+      students: [{ accountId: 1, name: 'Żaneta', surname: 'Łękawska-Śródka', nickname: 'Ż' }],
+      stageActivities: [],
+      completions: new Set(),
+    });
+    const pdf = await service.render({
+      type: REPORT_TYPE_PARTICIPANT,
+      lang: ReportLang.Pl,
+      model: {
+        ...empty,
+        summary: {
+          rank: null,
+          balance: 0,
+          earned: 0,
+          activities: { completed: 0, total: 0, percent: 0 },
+          badges: [],
+          items: { owned: 0, purchased: 0, used: 0 },
+        },
+      },
+    });
+    const text = (await extract(pdf)).text.replace(/\s+/g, ' ');
+    expect(text).toContain('Podsumowanie');
+    expect(text).toContain('Ranga');
+    expect(text).toContain('brak');
+    expect(text).toContain('Aktywności');
+    expect(text).toContain('0/0 (0%)');
+    expect(text).toContain('Przedmioty (posiadane/kupione/użyte)');
+    expect(text).toContain('Brak aktywności.');
+    expect(text).not.toContain('0% (0/0)');
   });
 
   it('refuses a PDF of more than 2000 students and an unknown rank', async () => {

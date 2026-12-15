@@ -382,6 +382,14 @@ function participantReport(): CompletionMatrixReport {
         nickname: student.nickname,
       },
     },
+    summary: {
+      rank: { id: 3, name: 'Adventurer' },
+      balance: 20,
+      earned: 40,
+      activities: { completed: 1, total: 1, percent: 100 },
+      badges: [{ id: 9, name: 'Star & Co', isSecret: true }],
+      items: { owned: 2, purchased: 1, used: 0 },
+    },
   };
 }
 
