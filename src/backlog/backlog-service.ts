@@ -50,8 +50,6 @@ const LECTURER_ACTIVITY_TYPES: BacklogEventType[] = [
   'STUDENT_BADGE_REVOKED',
   'SHOP_PURCHASE',
   'ITEM_USED',
-  'RANK_UP',
-  'BADGE_EARNED',
 ];
 
 const STUDENT_NOTIFICATION_TYPES: BacklogEventType[] = [
