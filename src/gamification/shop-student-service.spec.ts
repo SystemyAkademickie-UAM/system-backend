@@ -182,7 +182,7 @@ describe('ShopStudentService', () => {
           itemId: 10,
           itemName: 'Mikstura',
           basePrice: 50,
-          price: 50,
+          price: null,
           storyDescription: 'Fabula',
           educationalDescription: 'Dydaktyka',
         },

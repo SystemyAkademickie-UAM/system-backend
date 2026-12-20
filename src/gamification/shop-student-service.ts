@@ -398,6 +398,27 @@ export class ShopStudentService {
         where: { itemId: item.id },
       });
 
+      const rawPurchaseRecords = typeof manager.find === 'function'
+        ? await manager.find(BacklogEntity, {
+            where: { groupId: internalGroupId, accountId: studentAccountId, type: 'SHOP_PURCHASE' },
+            order: { date: 'DESC' },
+          })
+        : [];
+      const purchaseRecords = Array.isArray(rawPurchaseRecords) ? rawPurchaseRecords : [];
+      let paidPrice: number | null = null;
+      for (const rec of purchaseRecords) {
+        if (!rec.value) continue;
+        try {
+          const parsed = JSON.parse(rec.value) as { itemId?: number; price?: number };
+          if (parsed.itemId === item.id && typeof parsed.price === 'number') {
+            paidPrice = parsed.price;
+            break;
+          }
+        } catch {
+          // ignore malformed backlog payload
+        }
+      }
+
       earnedItem.quantity -= 1;
       if (earnedItem.quantity === 0) {
         await manager.remove(EarnedItemEntity, earnedItem);
@@ -414,7 +435,7 @@ export class ShopStudentService {
           itemId: item.id,
           itemName: item.name,
           basePrice: listing?.basePrice ?? null,
-          price: listing?.basePrice ?? null,
+          price: paidPrice,
           storyDescription: item.storyDescription ?? null,
           educationalDescription: item.educationalDescription ?? null,
         },
