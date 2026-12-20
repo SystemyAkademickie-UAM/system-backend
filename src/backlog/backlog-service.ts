@@ -53,7 +53,64 @@ const LECTURER_ACTIVITY_TYPES: BacklogEventType[] = [
   'STUDENT_BADGE_REVOKED',
   'SHOP_PURCHASE',
   'ITEM_USED',
+  'RANKING_LECTURER_STARTED',
+  'RANKING_LECTURER_PODIUM_REACHED',
+  'RANKING_LECTURER_FINISHED',
 ];
+
+export interface StudentHistoryResponse {
+  items: BacklogItemResponse[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  category: StudentHistoryCategory;
+}
+
+export type StudentHistoryCategory =
+  | 'all'
+  | 'ranks'
+  | 'badges'
+  | 'activities'
+  | 'shop'
+  | 'rankings'
+  | 'economy';
+
+export const STUDENT_HISTORY_CATEGORIES: readonly StudentHistoryCategory[] = [
+  'all',
+  'ranks',
+  'badges',
+  'activities',
+  'shop',
+  'rankings',
+  'economy',
+];
+
+const STUDENT_HISTORY_TYPES: BacklogEventType[] = [
+  'STUDENT_JOINED',
+  'INITIAL_RANK_ASSIGNED',
+  'RANK_UP',
+  'BADGE_EARNED',
+  'STUDENT_BADGE_REVOKED',
+  'ACTIVITY_COMPLETED',
+  'STAGE_COMPLETED',
+  'SHOP_PURCHASE',
+  'ITEM_USED',
+  'CURRENCY_ADDED',
+  'LIVES_CHANGED',
+  'RANKING_PODIUM_REACHED',
+  'RANKING_REWARD_GRANTED',
+];
+
+const STUDENT_HISTORY_TYPES_BY_CATEGORY: Record<StudentHistoryCategory, BacklogEventType[]> = {
+  all: STUDENT_HISTORY_TYPES,
+  ranks: ['INITIAL_RANK_ASSIGNED', 'RANK_UP'],
+  badges: ['BADGE_EARNED', 'STUDENT_BADGE_REVOKED'],
+  activities: ['ACTIVITY_COMPLETED', 'STAGE_COMPLETED'],
+  shop: ['SHOP_PURCHASE', 'ITEM_USED'],
+  rankings: ['RANKING_PODIUM_REACHED', 'RANKING_REWARD_GRANTED'],
+  economy: ['CURRENCY_ADDED', 'LIVES_CHANGED', 'STUDENT_JOINED'],
+};
 
 const STUDENT_NOTIFICATION_TYPES: BacklogEventType[] = [
   'STAGE_ADDED',
@@ -69,6 +126,14 @@ const STUDENT_NOTIFICATION_TYPES: BacklogEventType[] = [
   'ACTIVITY_COMPLETED',
   'LIVES_CHANGED',
   'CURRENCY_ADDED',
+  'RANKING_CREATED',
+  'RANKING_UPCOMING',
+  'RANKING_STARTED',
+  'RANKING_ENDING_SOON',
+  'RANKING_PODIUM_REACHED',
+  'RANKING_FINISHED',
+  'RANKING_REWARD_GRANTED',
+  'RANKING_CANCELLED',
 ];
 
 @Injectable()
@@ -201,6 +266,91 @@ export class BacklogService {
       STUDENT_NOTIFICATION_TYPES,
       access.studentAccountId,
     );
+  }
+
+  async getMyStudentHistory(
+    req: Request,
+    publicGroupId: number,
+    page: number,
+    limit: number,
+    categoryRaw?: string,
+  ): Promise<StudentHistoryResponse | { error: string }> {
+    const access = await this.assertEnrolledStudent(req, publicGroupId);
+    if ('error' in access) {
+      return access;
+    }
+
+    return this.fetchStudentHistory(access.internalGroupId, access.studentAccountId, page, limit, categoryRaw);
+  }
+
+  async getStudentHistoryForLecturer(
+    req: Request,
+    publicGroupId: number,
+    studentAccountId: number,
+    page: number,
+    limit: number,
+    categoryRaw?: string,
+  ): Promise<StudentHistoryResponse | { error: string }> {
+    const access = await this.assertLecturerGroupAccess(req, publicGroupId);
+    if ('error' in access) {
+      return access;
+    }
+
+    return this.fetchStudentHistory(access.internalGroupId, studentAccountId, page, limit, categoryRaw);
+  }
+
+  private normalizeHistoryCategory(raw?: string): StudentHistoryCategory {
+    if (typeof raw === 'string') {
+      const lowered = raw.trim().toLowerCase() as StudentHistoryCategory;
+      if ((STUDENT_HISTORY_CATEGORIES as readonly string[]).includes(lowered)) {
+        return lowered;
+      }
+    }
+    return 'all';
+  }
+
+  private async fetchStudentHistory(
+    internalGroupId: number,
+    studentAccountId: number,
+    pageRaw: number,
+    limitRaw: number,
+    categoryRaw?: string,
+  ): Promise<StudentHistoryResponse> {
+    const category = this.normalizeHistoryCategory(categoryRaw);
+    const types = STUDENT_HISTORY_TYPES_BY_CATEGORY[category];
+    const limit = Math.max(1, Math.min(Number.isFinite(limitRaw) ? Math.floor(limitRaw) : 15, 100));
+    const requestedPage = Math.max(1, Number.isFinite(pageRaw) ? Math.floor(pageRaw) : 1);
+
+    const where = this.buildListFilter(internalGroupId, types, studentAccountId);
+    const total = await this.backlogRepository.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(requestedPage, totalPages);
+    const skip = (page - 1) * limit;
+
+    const entries = await this.backlogRepository.find({
+      where,
+      order: { date: 'DESC', id: 'DESC' },
+      take: limit,
+      skip,
+    });
+
+    const items: BacklogItemResponse[] = entries.map((entry) => ({
+      id: entry.id,
+      type: entry.type ?? 'UNKNOWN',
+      date: entry.date?.toISOString() ?? new Date().toISOString(),
+      value: entry.value,
+      accountId: entry.accountId ?? 0,
+      isRead: entry.isRead ?? false,
+    }));
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages,
+      category,
+    };
   }
 
   async getGroupBacklog(

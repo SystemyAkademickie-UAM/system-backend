@@ -21,6 +21,10 @@ import { SystemDocumentEntity } from './entities/system-document.entity';
 import { PatchNoteEntity } from './entities/patch-note.entity';
 import { FaqEntity } from './entities/faq.entity';
 import { OrganizationLogEntity } from './entities/organization-log.entity';
+import { RankingRaceEntity } from './entities/ranking-race.entity';
+import { RankingRaceRewardEntity } from './entities/ranking-race-reward.entity';
+import { RankingRaceRewardItemEntity } from './entities/ranking-race-reward-item.entity';
+import { RankingRaceResultEntity } from './entities/ranking-race-result.entity';
 import { HttpRequestStatsEntity } from './entities/http-request-stats.entity';
 import { UserDailyActivityEntity } from './entities/user-daily-activity.entity';
 import { UserBroadcastStatusEntity } from './entities/user-broadcast-status.entity';
@@ -70,6 +74,10 @@ export default new DataSource({
     PatchNoteEntity,
     FaqEntity,
     OrganizationLogEntity,
+    RankingRaceEntity,
+    RankingRaceRewardEntity,
+    RankingRaceRewardItemEntity,
+    RankingRaceResultEntity,
     HttpRequestStatsEntity,
     UserDailyActivityEntity,
   ],

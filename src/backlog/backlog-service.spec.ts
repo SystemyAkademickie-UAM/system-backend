@@ -520,6 +520,14 @@ describe('BacklogService', () => {
             'ACTIVITY_COMPLETED',
             'LIVES_CHANGED',
             'CURRENCY_ADDED',
+            'RANKING_CREATED',
+            'RANKING_UPCOMING',
+            'RANKING_STARTED',
+            'RANKING_ENDING_SOON',
+            'RANKING_PODIUM_REACHED',
+            'RANKING_FINISHED',
+            'RANKING_REWARD_GRANTED',
+            'RANKING_CANCELLED',
           ]),
           accountId: studentAccountId,
         },
@@ -610,6 +618,9 @@ describe('BacklogService', () => {
             'STUDENT_BADGE_REVOKED',
             'SHOP_PURCHASE',
             'ITEM_USED',
+            'RANKING_LECTURER_STARTED',
+            'RANKING_LECTURER_PODIUM_REACHED',
+            'RANKING_LECTURER_FINISHED',
           ]),
         },
         order: { date: 'DESC' },
@@ -1038,6 +1049,118 @@ describe('BacklogService', () => {
       // Assert
       expect(backlogRepository.delete).toHaveBeenCalled();
       expect(result).toEqual({ deleted: 3 });
+    });
+  });
+
+  describe('student history', () => {
+    const publicGroupId = GROUP_RESPONSE_GROUP_ID_OFFSET + 5;
+    const internalGroupId = 5;
+
+    it('should return paginated personal history filtered by category for student', async () => {
+      const mockDate = new Date('2026-12-20T12:00:00Z');
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({ userId: 1 });
+      userRolesService.resolvePrimaryRoleForUser.mockResolvedValue(STUDENT_ROLE_NAME);
+      userRolesService.findAccountIdForRole.mockResolvedValue(100);
+      enrollmentRepository.exist.mockResolvedValue(true);
+      backlogRepository.count.mockResolvedValue(1);
+      backlogRepository.find.mockResolvedValue([
+        {
+          id: 42,
+          groupId: internalGroupId,
+          accountId: 100,
+          type: 'RANK_UP',
+          date: mockDate,
+          value: '{"rankName":"Mistrz"}',
+          isRead: true,
+        },
+      ]);
+
+      const result = await service.getMyStudentHistory({} as Request, publicGroupId, 1, 15, 'ranks');
+
+      expect(backlogRepository.find).toHaveBeenCalledWith({
+        where: {
+          groupId: internalGroupId,
+          type: In(['INITIAL_RANK_ASSIGNED', 'RANK_UP']),
+          accountId: 100,
+        },
+        order: { date: 'DESC', id: 'DESC' },
+        take: 15,
+        skip: 0,
+      });
+      expect(result).toEqual({
+        items: [
+          {
+            id: 42,
+            type: 'RANK_UP',
+            date: mockDate.toISOString(),
+            value: '{"rankName":"Mistrz"}',
+            accountId: 100,
+            isRead: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 15,
+        totalPages: 1,
+        category: 'ranks',
+      });
+    });
+
+    it('should return student history for lecturer owning the group', async () => {
+      const mockDate = new Date('2026-12-20T13:00:00Z');
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({ userId: 2 });
+      userRolesService.resolvePrimaryRoleForUser.mockResolvedValue(LECTURER_ROLE_NAME);
+      userRolesService.findAccountIdForRole.mockResolvedValue(10);
+      groupRepository.exist.mockResolvedValue(true);
+      backlogRepository.count.mockResolvedValue(1);
+      backlogRepository.find.mockResolvedValue([
+        {
+          id: 55,
+          groupId: internalGroupId,
+          accountId: 100,
+          type: 'BADGE_EARNED',
+          date: mockDate,
+          value: '{"badgeName":"Pierwszy sukces"}',
+          isRead: false,
+        },
+      ]);
+
+      const result = await service.getStudentHistoryForLecturer(
+        {} as Request,
+        publicGroupId,
+        100,
+        1,
+        15,
+        'badges',
+      );
+
+      expect(backlogRepository.find).toHaveBeenCalledWith({
+        where: {
+          groupId: internalGroupId,
+          type: In(['BADGE_EARNED', 'STUDENT_BADGE_REVOKED']),
+          accountId: 100,
+        },
+        order: { date: 'DESC', id: 'DESC' },
+        take: 15,
+        skip: 0,
+      });
+      expect(result).toEqual({
+        items: [
+          {
+            id: 55,
+            type: 'BADGE_EARNED',
+            date: mockDate.toISOString(),
+            value: '{"badgeName":"Pierwszy sukces"}',
+            accountId: 100,
+            isRead: false,
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 15,
+        totalPages: 1,
+        category: 'badges',
+      });
     });
   });
 });

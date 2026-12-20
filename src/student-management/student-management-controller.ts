@@ -40,6 +40,8 @@ import { ReportsService } from './reports-service';
 import { StudentBadgesService } from './student-badges-service';
 import { StudentManagementService } from './student-management-service';
 import { StudentProgressService } from './student-progress-service';
+import { StageTemplateService } from './stage-template.service';
+import { StageTemplateApplyDto, StageTemplatePreviewDto } from './dto/stage-template.dto';
 import { ShopStudentService } from '../gamification/shop-student-service';
 import { InventoryHistoryItemDto } from '../gamification/dto/inventory-history.dto';
 import { BulkUpdateStudentsDto } from './dto/bulk-update-student.dto';
@@ -57,6 +59,7 @@ export class StudentManagementController {
     private readonly studentManagementService: StudentManagementService,
     private readonly studentBadgesService: StudentBadgesService,
     private readonly studentProgressService: StudentProgressService,
+    private readonly stageTemplateService: StageTemplateService,
     private readonly reportsService: ReportsService,
     private readonly groupGamificationReportService: GroupGamificationReportService,
     private readonly reportPdfService: ReportPdfService,
@@ -297,6 +300,64 @@ export class StudentManagementController {
       toInternalGroupId(publicGroupId),
       accountId,
       activityId);
+  }
+
+  // ── Part 3b: Stage CSV template export / preview / apply ───────────
+
+  @Get(':groupId/stages/:stageId/template')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Download semicolon-separated CSV template for a stage' })
+  async downloadStageTemplate(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Param('stageId', ParseIntPipe) stageId: number,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<string> {
+    const file = await this.stageTemplateService.exportStageTemplateCsv(
+      req,
+      toInternalGroupId(publicGroupId),
+      stageId,
+    );
+    res.setHeader('Cache-Control', REPORT_CACHE_CONTROL);
+    res.setHeader('X-Content-Type-Options', REPORT_NOSNIFF);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', buildContentDisposition(file.filename));
+    return file.content;
+  }
+
+  @Post(':groupId/stages/:stageId/template/preview')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Preview differences and completions to grant from a stage CSV template' })
+  previewStageTemplate(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Param('stageId', ParseIntPipe) stageId: number,
+    @Req() req: Request,
+    @Body() dto: StageTemplatePreviewDto,
+  ) {
+    return this.stageTemplateService.previewStageTemplate(
+      req,
+      toInternalGroupId(publicGroupId),
+      stageId,
+      dto.csvContent,
+    );
+  }
+
+  @Post(':groupId/stages/:stageId/template/apply')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Apply additive activity completions from a stage CSV template' })
+  applyStageTemplate(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Param('stageId', ParseIntPipe) stageId: number,
+    @Req() req: Request,
+    @Body() dto: StageTemplateApplyDto,
+  ) {
+    return this.stageTemplateService.applyStageTemplate(
+      req,
+      toInternalGroupId(publicGroupId),
+      stageId,
+      dto.csvContent,
+      dto.createMissingActivities,
+    );
   }
 
   // ── Part 4: Completion reports (group, stage, participant) ─────────

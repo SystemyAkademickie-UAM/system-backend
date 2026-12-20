@@ -33,6 +33,7 @@ import { PatchNotesModule } from './patch-notes/patch-notes-module';
 import { FaqModule } from './faq/faq-module';
 import { OrganizationLogModule } from './organization-log/organization-log.module';
 import { GroupStatisticsCacheModule } from './groups/statistics/group-statistics-cache.module';
+import { RankingModule } from './ranking/ranking.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { GroupStatisticsCacheModule } from './groups/statistics/group-statistics
     CounterModule,
     GamificationModule,
     GroupStatisticsCacheModule,
+    RankingModule,
     GroupsModule,
     StagesModule,
     ActivitiesModule,

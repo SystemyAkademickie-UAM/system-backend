@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, Repository } from 'typeorm';
@@ -10,6 +10,7 @@ import { RankEntity } from '../database/entities/rank.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { BacklogService } from '../backlog/backlog-service';
+import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
 import { CreateRankDto } from './dto/create-rank.dto';
 import { UpdateRankDto } from './dto/update-rank.dto';
 import { normalizeRankDiscountDto } from './legacy-global-discount';
@@ -30,7 +31,8 @@ export class RanksService {
     private readonly groupRepository: Repository<GroupEntity>,
     private readonly backlogService: BacklogService,
     private readonly dataSource: DataSource,
-    private readonly groupAuthorizationService: GroupAuthorizationService) {}
+    private readonly groupAuthorizationService: GroupAuthorizationService,
+    @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
   /**
    * Returns all ranks for a group, ordered by requiredPoints ascending.
@@ -71,6 +73,7 @@ export class RanksService {
 
     const saved = await this.rankRepository.save(rank);
     await this.recalculateRanksForGroup(groupId);
+    await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
     this.logger.log(`Rank "${saved.name}" (id=${saved.id}) updated in group ${groupId}`);
     return saved;
   }
@@ -101,6 +104,7 @@ export class RanksService {
       await queryRunner.manager.remove(RankEntity, rank);
       await queryRunner.commitTransaction();
       await this.recalculateRanksForGroup(groupId);
+      await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
       this.logger.log(`Rank (id=${rankId}) deleted from group ${groupId}`);
       return { deleted: true };
     } catch (err: unknown) {
@@ -140,6 +144,7 @@ export class RanksService {
 
     const saved = await this.rankRepository.save(entity);
     await this.recalculateRanksForGroup(groupId);
+    await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
     await this.backlogService.notifyEnrolledStudents(groupId, 'RANK_ADDED', {
       message: `Dodano nową rangę: ${saved.name}.`,
       rankId: saved.id,

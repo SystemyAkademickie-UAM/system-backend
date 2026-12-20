@@ -8,6 +8,7 @@ import { BacklogService } from '../backlog/backlog-service';
 import { ORGANIZATION_LOG_KIND_REMOVED_FROM_GROUP } from '../constants/organization-log-constants';
 import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME, STUDENT_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
+import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
@@ -75,7 +76,8 @@ export class StudentManagementService {
     private readonly groupRepository: Repository<GroupEntity>,
     private readonly ranksService: RanksService,
     private readonly groupAuthorizationService: GroupAuthorizationService,
-    @Optional() private readonly organizationLogService?: OrganizationLogService) {}
+    @Optional() private readonly organizationLogService?: OrganizationLogService,
+    @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
   /**
    * GET /groups/:groupId/students
@@ -285,6 +287,7 @@ export class StudentManagementService {
       }
 
       await queryRunner.commitTransaction();
+      await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
       this.logger.log(`Bulk-update: ${updatedCount} student(s) updated in group ${groupId}`);
       return { updated: updatedCount };
     } catch (err: unknown) {
