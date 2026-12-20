@@ -51,6 +51,68 @@ import { BacklogService, BacklogItemResponse } from './backlog-service';
     }
 
   /**
+   * Retrieves the chronological personal activity history for the currently logged-in student.
+   */
+  @Get(':groupId/backlog/me/history')
+  @ApiOperation({ summary: 'Get paginated personal activity history for the current student in the group' })
+  async getMyStudentHistory(
+    @Param('groupId', ParseIntPipe) groupId: number,
+    @Req() req: Request,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('category') category?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const result = await this.backlogService.getMyStudentHistory(
+      req,
+      groupId,
+      isNaN(pageNum) ? 1 : pageNum,
+      isNaN(limitNum) ? 15 : limitNum,
+      category,
+    );
+    if ('error' in result) {
+      if (result.error.startsWith('Forbidden:')) {
+        throw new ForbiddenException(result.error);
+      }
+      throw new UnauthorizedException(result.error);
+    }
+    return result;
+  }
+
+  /**
+   * Retrieves the chronological personal activity history for a specific student (lecturer/admin/super only).
+   */
+  @Get(':groupId/backlog/students/:studentAccountId/history')
+  @ApiOperation({ summary: 'Get paginated personal activity history for a specific student (lecturer/admin/super)' })
+  async getStudentHistoryForLecturer(
+    @Param('groupId', ParseIntPipe) groupId: number,
+    @Param('studentAccountId', ParseIntPipe) studentAccountId: number,
+    @Req() req: Request,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('category') category?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const result = await this.backlogService.getStudentHistoryForLecturer(
+      req,
+      groupId,
+      studentAccountId,
+      isNaN(pageNum) ? 1 : pageNum,
+      isNaN(limitNum) ? 15 : limitNum,
+      category,
+    );
+    if ('error' in result) {
+      if (result.error.startsWith('Forbidden:')) {
+        throw new ForbiddenException(result.error);
+      }
+      throw new UnauthorizedException(result.error);
+    }
+    return result;
+  }
+
+  /**
      * Retrieves the entire group backlog for lecturers/admins.
      */
   @Get(':groupId/backlog')

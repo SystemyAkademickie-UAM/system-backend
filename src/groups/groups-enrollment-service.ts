@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { QueryFailedError, Repository } from 'typeorm';
@@ -20,6 +20,7 @@ import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { RanksService } from '../gamification/ranks-service';
 import { BacklogService } from '../backlog/backlog-service';
+import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
 import { EnrollGroupBodyDto } from './dto/enroll-group-body.dto';
 import { JoinGroupQueryDto } from './dto/join-group-query.dto';
 import { EnrollmentCodesService } from './enrollment-codes-service';
@@ -76,7 +77,8 @@ export class GroupsEnrollmentService {
     @InjectRepository(GroupEntity)
     private readonly groupRepository: Repository<GroupEntity>,
     @InjectRepository(StudentStatsEntity)
-    private readonly studentStatsRepository: Repository<StudentStatsEntity>) {}
+    private readonly studentStatsRepository: Repository<StudentStatsEntity>,
+    @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
   /**
    * True when the student account and the group teacher account share an organization.
@@ -161,6 +163,8 @@ export class GroupsEnrollmentService {
           isInitialRank: true,
         });
       }
+
+      await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
 
       return { enrollmentId: saved.id, groupId };
     } catch (err: unknown) {

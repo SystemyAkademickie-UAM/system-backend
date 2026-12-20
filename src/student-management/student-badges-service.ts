@@ -12,6 +12,7 @@ import { RankEntity } from '../database/entities/rank.entity';
 import { RanksService } from '../gamification/ranks-service';
 import { ORGANIZATION_LOG_KIND_BADGE_REVOKED } from '../constants/organization-log-constants';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
+import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
 import type { BacklogPayload } from '../backlog/backlog-payload';
 import { BacklogService } from '../backlog/backlog-service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
@@ -66,7 +67,8 @@ export class StudentBadgesService {
     @InjectRepository(EnrollmentEntity)
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     private readonly groupAuthorizationService: GroupAuthorizationService,
-    @Optional() private readonly organizationLogService?: OrganizationLogService) {}
+    @Optional() private readonly organizationLogService?: OrganizationLogService,
+    @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
   /**
    * GET /groups/:groupId/students/:accountId/badges
@@ -179,6 +181,9 @@ export class StudentBadgesService {
         this.logger.log(`Badge ${badgeId} granted to enrollment ${enrollment.id}`);
       }
       await queryRunner.commitTransaction();
+      if (isEarned) {
+        await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
+      }
       return { isEarned };
     } catch (err: unknown) {
       await queryRunner.rollbackTransaction();

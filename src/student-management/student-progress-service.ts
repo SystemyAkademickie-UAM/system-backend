@@ -21,6 +21,7 @@ import { RankEntity } from '../database/entities/rank.entity';
 import { RanksService } from '../gamification/ranks-service';
 import { ORGANIZATION_LOG_KIND_ACTIVITY_COMPLETION_REMOVED } from '../constants/organization-log-constants';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
+import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
 import { BacklogService } from '../backlog/backlog-service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
@@ -79,7 +80,8 @@ export class StudentProgressService {
     private readonly groupRepository: Repository<GroupEntity>,
     private readonly backlogService: BacklogService,
     private readonly groupAuthorizationService: GroupAuthorizationService,
-    @Optional() private readonly organizationLogService?: OrganizationLogService) {}
+    @Optional() private readonly organizationLogService?: OrganizationLogService,
+    @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
   /** GET /groups/:groupId/students/:accountId/progress */
   async getStudentProgress(
@@ -198,6 +200,9 @@ export class StudentProgressService {
         revoked += 1;
       }
       await queryRunner.commitTransaction();
+      if (granted > 0) {
+        await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
+      }
       this.logger.log(
         `Activity ${activityId} completions synced in group ${groupId}: granted=${granted}, revoked=${revoked}`);
       return {
@@ -255,6 +260,9 @@ export class StudentProgressService {
         this.logger.log(`Activity ${activityId} completed for account ${accountId} in group ${groupId}`);
       }
       await queryRunner.commitTransaction();
+      if (isCompleted) {
+        await this.rankingEvaluationService?.evaluateGroupActiveRaces(groupId);
+      }
       return { isCompleted };
     } catch (err: unknown) {
       await queryRunner.rollbackTransaction();

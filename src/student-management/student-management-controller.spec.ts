@@ -12,6 +12,7 @@ import { StudentBadgesService } from './student-badges-service';
 import { StudentManagementController } from './student-management-controller';
 import { StudentManagementService } from './student-management-service';
 import { StudentProgressService } from './student-progress-service';
+import { StageTemplateService } from './stage-template.service';
 
 describe('StudentManagementController gamification reports', () => {
   let controller: StudentManagementController;
@@ -31,6 +32,7 @@ describe('StudentManagementController gamification reports', () => {
         { provide: StudentManagementService, useValue: {} },
         { provide: StudentBadgesService, useValue: {} },
         { provide: StudentProgressService, useValue: {} },
+        { provide: StageTemplateService, useValue: {} },
         { provide: ReportsService, useValue: {} },
         { provide: GroupGamificationReportService, useValue: reports },
         { provide: ReportPdfService, useValue: { render: jest.fn() } },

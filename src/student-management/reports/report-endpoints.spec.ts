@@ -10,6 +10,7 @@ import { StudentBadgesService } from '../student-badges-service';
 import { StudentManagementController } from '../student-management-controller';
 import { StudentManagementService } from '../student-management-service';
 import { StudentProgressService } from '../student-progress-service';
+import { StageTemplateService } from '../stage-template.service';
 import { buildCompletionReport } from './completion-report.model';
 import type { CompletionMatrixReport } from './completion-report.types';
 import { ReportDownloadFlag, ReportFormat, ReportLang } from './report-format';
@@ -115,6 +116,7 @@ describe('StudentManagementController report formats', () => {
         { provide: StudentManagementService, useValue: {} },
         { provide: StudentBadgesService, useValue: {} },
         { provide: StudentProgressService, useValue: {} },
+        { provide: StageTemplateService, useValue: {} },
         { provide: ReportsService, useValue: reports },
         { provide: GroupGamificationReportService, useValue: gamification },
         ReportPdfService,
