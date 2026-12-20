@@ -84,12 +84,12 @@ DROP TABLE IF EXISTS gamification.badge_tiers;
 `.trim();
 
 /**
- * Migration 041 — creates per-group badge tiers (`gamification.badge_tiers`),
+ * Migration 042 — creates per-group badge tiers (`gamification.badge_tiers`),
  * links `gamification.badges.tier_id`, seeds the four default tiers for existing
  * groups, and backfills `tier_id` from existing `rarity` values.
  */
-export class BadgeTiers0000000000041 implements MigrationInterface {
-  name = 'BadgeTiers0000000000041';
+export class BadgeTiers0000000000042 implements MigrationInterface {
+  name = 'BadgeTiers0000000000042';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

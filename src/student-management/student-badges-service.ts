@@ -39,6 +39,7 @@ export interface StudentBadgeItem {
   isSecret: boolean;
   isRevealed: boolean;
   isEarned: boolean;
+  earnedAt: string | null;
 }
 
 /** Who reads the badge list: the group owner or an enrolled student (with their enrollment). */
@@ -84,17 +85,28 @@ export class StudentBadgesService {
       relations: { tier: true },
       order: { id: 'ASC' },
     });
-    const earnedBadgeIds = await this.findEarnedBadgeIds(enrollment.id);
+    const earnedRows = await this.earnedBadgeRepository.find({ where: { enrollmentId: enrollment.id } });
+    const earnedBadgeById = new Map<number, EarnedBadgeEntity>();
+    for (const eb of earnedRows) {
+      if (eb.badgeId != null) {
+        earnedBadgeById.set(eb.badgeId, eb);
+      }
+    }
+    const earnedBadgeIds = new Set<number>(earnedBadgeById.keys());
     const viewerEarnedBadgeIds = await this.findViewerEarnedBadgeIds({
       viewer,
       targetEnrollmentId: enrollment.id,
       targetEarnedBadgeIds: earnedBadgeIds,
     });
-    const result: StudentBadgeItem[] = badges.map((badge) => this.toStudentBadgeItem({
-      badge,
-      isEarned: earnedBadgeIds.has(badge.id),
-      canSeeSecret: viewer.isOwner || viewerEarnedBadgeIds.has(badge.id),
-    }));
+    const result: StudentBadgeItem[] = badges.map((badge) => {
+      const earned = earnedBadgeById.get(badge.id);
+      return this.toStudentBadgeItem({
+        badge,
+        isEarned: Boolean(earned),
+        earnedAt: earned?.earnedAt instanceof Date ? earned.earnedAt.toISOString() : null,
+        canSeeSecret: viewer.isOwner || viewerEarnedBadgeIds.has(badge.id),
+      });
+    });
     return { badges: result };
   }
 
@@ -247,6 +259,7 @@ export class StudentBadgesService {
   private toStudentBadgeItem(input: {
     badge: BadgeEntity;
     isEarned: boolean;
+    earnedAt: string | null;
     canSeeSecret: boolean;
   }): StudentBadgeItem {
     const visible = toVisibleBadge({ badge: input.badge, canSeeSecret: input.canSeeSecret });
@@ -263,6 +276,7 @@ export class StudentBadgesService {
       isSecret: visible.isSecret,
       isRevealed: visible.isRevealed,
       isEarned: input.isEarned,
+      earnedAt: input.earnedAt,
     };
   }
 

@@ -1,31 +1,30 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 const UP_SQL = `
-CREATE TABLE IF NOT EXISTS services.patch_notes (
+CREATE TABLE IF NOT EXISTS services.system_documents (
   id serial PRIMARY KEY,
+  document_key character varying(64) NOT NULL UNIQUE,
   title character varying(200) NOT NULL,
-  version character varying(64) DEFAULT NULL,
   original_filename character varying(255) NOT NULL,
-  storage_key character varying(128) NOT NULL UNIQUE,
+  storage_key character varying(128) NOT NULL,
   file_size_bytes integer NOT NULL CHECK (file_size_bytes > 0),
   uploaded_by_user_id integer DEFAULT NULL REFERENCES auth.users(id) ON DELETE SET NULL,
-  created_at timestamp with time zone NOT NULL DEFAULT NOW()
+  uploaded_at timestamp with time zone NOT NULL DEFAULT NOW(),
+  CONSTRAINT system_documents_key_check CHECK (
+    document_key IN ('termsOfUse', 'privacyPolicy', 'documentation')
+  )
 );
-
-CREATE INDEX IF NOT EXISTS idx_patch_notes_created_at
-  ON services.patch_notes (created_at DESC, id DESC);
 `.trim();
 
 const DOWN_SQL = `
-DROP INDEX IF EXISTS services.idx_patch_notes_created_at;
-DROP TABLE IF EXISTS services.patch_notes;
+DROP TABLE IF EXISTS services.system_documents;
 `.trim();
 
 /**
- * Migration 032 — patch notes PDF documents table (`services.patch_notes`).
+ * Migration 034 — managed application PDF documents table (`services.system_documents`).
  */
-export class PatchNotes0000000000032 implements MigrationInterface {
-  name = 'PatchNotes0000000000032';
+export class SystemDocuments0000000000034 implements MigrationInterface {
+  name = 'SystemDocuments0000000000034';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

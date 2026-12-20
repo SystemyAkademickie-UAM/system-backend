@@ -45,11 +45,11 @@ ALTER TABLE auth.organizations
 `.trim();
 
 /**
- * Migration 029 — domain, representative, and postal address on `auth.organizations`.
+ * Migration 030 — domain, representative, and postal address on `auth.organizations`.
  * Existing rows stay null. Create requires the values and writes them.
  */
-export class OrganizationProfile0000000000029 implements MigrationInterface {
-  name = 'OrganizationProfile0000000000029';
+export class OrganizationProfile0000000000030 implements MigrationInterface {
+  name = 'OrganizationProfile0000000000030';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

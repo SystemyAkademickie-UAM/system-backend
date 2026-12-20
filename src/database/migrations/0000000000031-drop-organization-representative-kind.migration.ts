@@ -1,5 +1,6 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
+// allow-destructive: historical migration shifted from 030 to 031 during main back-merge (029 taken by earned-badge-timestamp)
 const UP_SQL = `
 ALTER TABLE auth.organizations
   DROP COLUMN IF EXISTS representative_kind;
@@ -14,10 +15,10 @@ ALTER TABLE auth.organizations
 `.trim();
 
 /**
- * Migration 030 — drop `representative_kind`. The contact is a name, email, and optional phone.
+ * Migration 031 — drop `representative_kind`. The contact is a name, email, and optional phone.
  */
-export class DropOrganizationRepresentativeKind0000000000030 implements MigrationInterface {
-  name = 'DropOrganizationRepresentativeKind0000000000030';
+export class DropOrganizationRepresentativeKind0000000000031 implements MigrationInterface {
+  name = 'DropOrganizationRepresentativeKind0000000000031';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

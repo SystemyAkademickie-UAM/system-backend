@@ -126,7 +126,7 @@ describe('findDestructiveStatements', () => {
   it('does not flag DROP INDEX in an existing additive migration', () => {
     const migrationPath = path.join(
       __dirname,
-      '../src/database/migrations/0000000000043-group-statistics-indexes.migration.ts',
+      '../src/database/migrations/0000000000044-group-statistics-indexes.migration.ts',
     );
     const source = readFileSync(migrationPath, 'utf8');
     expect(findDestructiveStatements(source)).toEqual([]);

@@ -96,10 +96,10 @@ DROP TABLE IF EXISTS gamification.ranking_races;
 `.trim();
 
 /**
- * Migration 045 — creates tables for group ranking races, podium rewards, and result snapshots.
+ * Migration 046 — creates tables for group ranking races, podium rewards, and result snapshots.
  */
-export class RankingRaces0000000000045 implements MigrationInterface {
-  name = 'RankingRaces0000000000045';
+export class RankingRaces0000000000046 implements MigrationInterface {
+  name = 'RankingRaces0000000000046';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

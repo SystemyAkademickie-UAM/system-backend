@@ -6,10 +6,10 @@ import {
 } from '../../constants/organization-storage-constants';
 
 /**
- * Migration 037 — storage quota in bytes on each organization.
+ * Migration 038 — storage quota in bytes on each organization.
  */
-export class OrganizationStorageQuota0000000000037 implements MigrationInterface {
-  name = 'OrganizationStorageQuota0000000000037';
+export class OrganizationStorageQuota0000000000038 implements MigrationInterface {
+  name = 'OrganizationStorageQuota0000000000038';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

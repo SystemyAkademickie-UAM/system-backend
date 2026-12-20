@@ -35,10 +35,10 @@ DROP TABLE IF EXISTS services.faqs;
 `.trim();
 
 /**
- * Migration 034 — FAQ knowledge base entries table (`services.faqs`) and initial seed data.
+ * Migration 035 — FAQ knowledge base entries table (`services.faqs`) and initial seed data.
  */
-export class Faq0000000000034 implements MigrationInterface {
-  name = 'Faq0000000000034';
+export class Faq0000000000035 implements MigrationInterface {
+  name = 'Faq0000000000035';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

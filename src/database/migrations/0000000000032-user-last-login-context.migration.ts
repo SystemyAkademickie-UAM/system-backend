@@ -27,10 +27,10 @@ ALTER TABLE auth.users
 `.trim();
 
 /**
- * Migration 031 — remember the organization and role a user last confirmed.
+ * Migration 032 — remember the organization and role a user last confirmed.
  */
-export class AddUserLastLoginContext0000000000031 implements MigrationInterface {
-  name = 'AddUserLastLoginContext0000000000031';
+export class AddUserLastLoginContext0000000000032 implements MigrationInterface {
+  name = 'AddUserLastLoginContext0000000000032';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

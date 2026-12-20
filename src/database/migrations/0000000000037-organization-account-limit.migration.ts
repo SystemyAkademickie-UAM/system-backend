@@ -3,10 +3,10 @@ import type { MigrationInterface, QueryRunner } from 'typeorm';
 import { ORGANIZATION_ACCOUNT_LIMIT_DEFAULT } from '../../constants/organization-constants';
 
 /**
- * Migration 036 — account limit on each organization.
+ * Migration 037 — account limit on each organization.
  */
-export class OrganizationAccountLimit0000000000036 implements MigrationInterface {
-  name = 'OrganizationAccountLimit0000000000036';
+export class OrganizationAccountLimit0000000000037 implements MigrationInterface {
+  name = 'OrganizationAccountLimit0000000000037';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

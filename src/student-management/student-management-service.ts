@@ -11,6 +11,7 @@ import { OrganizationLogService } from '../organization-log/organization-log.ser
 import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
+import { RankEntity } from '../database/entities/rank.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { RanksService } from '../gamification/ranks-service';
@@ -267,6 +268,8 @@ export class StudentManagementService {
           }
         }
 
+        const previousRankId = stats.rankId ?? null;
+
         if (item.autoRankEnabled !== undefined) {
           stats.autoRankEnabled = item.autoRankEnabled;
         }
@@ -283,6 +286,29 @@ export class StudentManagementService {
         }
 
         await queryRunner.manager.save(StudentStatsEntity, stats);
+
+        if (
+          stats.autoRankEnabled
+          && stats.rankId !== previousRankId
+          && stats.rankId != null
+        ) {
+          const newRank = await queryRunner.manager.findOne(RankEntity, {
+            where: { id: stats.rankId },
+          });
+          await this.backlogService.logEvent(
+            groupId,
+            enrollment.studentAccountId,
+            'RANK_UP',
+            {
+              message: newRank ? `Otrzymano wyższą rangę: ${newRank.name}.` : 'Otrzymano wyższą rangę.',
+              rankId: stats.rankId,
+              rankName: newRank?.name,
+              previousRankId,
+            },
+            queryRunner.manager,
+          );
+        }
+
         updatedCount++;
       }
 
