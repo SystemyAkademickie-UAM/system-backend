@@ -96,11 +96,10 @@ DROP TABLE IF EXISTS gamification.ranking_races;
 `.trim();
 
 /**
- * Migration 046 — creates tables for group ranking races, podium rewards, and result snapshots.
- * Numbered 046 to avoid colliding with fix/client migration 045-earned-badge-timestamp.
+ * Migration 045 — creates tables for group ranking races, podium rewards, and result snapshots.
  */
-export class RankingRaces0000000000046 implements MigrationInterface {
-  name = 'RankingRaces0000000000046';
+export class RankingRaces0000000000045 implements MigrationInterface {
+  name = 'RankingRaces0000000000045';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);
