@@ -1,10 +1,10 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * Migration 045 — adds `earned_at` timestamp column to `gamification.earned_badges`.
+ * Migration 029 — adds `earned_at` timestamp column to `gamification.earned_badges`.
  */
-export class EarnedBadgeTimestamp0000000000045 implements MigrationInterface {
-  name = 'EarnedBadgeTimestamp0000000000045';
+export class EarnedBadgeTimestamp0000000000029 implements MigrationInterface {
+  name = 'EarnedBadgeTimestamp0000000000029';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
