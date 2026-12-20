@@ -202,6 +202,7 @@ describe('StudentBadgesService.getStudentBadges', () => {
       isSecret: true,
       isRevealed: false,
       isEarned: false,
+      earnedAt: null,
     });
   });
 

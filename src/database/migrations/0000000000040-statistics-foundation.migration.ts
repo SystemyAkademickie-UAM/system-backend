@@ -63,11 +63,11 @@ ALTER TABLE education.groups DROP COLUMN IF EXISTS created_at;
 `.trim();
 
 /**
- * Migration 039 — request timing, daily user activity, and group creation time.
+ * Migration 040 — request timing, daily user activity, and group creation time.
  * `user_daily_activity` has no foreign key to `auth.users` so the unique-user evidence survives account deletion.
  */
-export class StatisticsFoundation0000000000039 implements MigrationInterface {
-  name = 'StatisticsFoundation0000000000039';
+export class StatisticsFoundation0000000000040 implements MigrationInterface {
+  name = 'StatisticsFoundation0000000000040';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

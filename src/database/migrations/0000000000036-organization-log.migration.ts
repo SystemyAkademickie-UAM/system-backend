@@ -36,10 +36,10 @@ DROP TABLE IF EXISTS analytics.organization_log;
 `.trim();
 
 /**
- * Migration 035 — durable organization administrator log (`analytics.organization_log`).
+ * Migration 036 — durable organization administrator log (`analytics.organization_log`).
  */
-export class OrganizationLog0000000000035 implements MigrationInterface {
-  name = 'OrganizationLog0000000000035';
+export class OrganizationLog0000000000036 implements MigrationInterface {
+  name = 'OrganizationLog0000000000036';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

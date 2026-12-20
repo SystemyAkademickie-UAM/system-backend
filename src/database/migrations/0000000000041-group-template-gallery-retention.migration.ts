@@ -37,11 +37,11 @@ ALTER TABLE education.group_templates
 `.trim();
 
 /**
- * Migration 040 — adds `published_at` on `education.group_templates` and
+ * Migration 041 — adds `published_at` on `education.group_templates` and
  * per-organization gallery template auto-delete settings on `auth.organizations`.
  */
-export class GroupTemplateGalleryRetention0000000000040 implements MigrationInterface {
-  name = 'GroupTemplateGalleryRetention0000000000040';
+export class GroupTemplateGalleryRetention0000000000041 implements MigrationInterface {
+  name = 'GroupTemplateGalleryRetention0000000000041';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

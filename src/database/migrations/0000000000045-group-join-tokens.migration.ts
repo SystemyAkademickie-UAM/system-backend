@@ -26,11 +26,11 @@ DROP TABLE IF EXISTS education.group_join_tokens;
 `.trim();
 
 /**
- * Migration 044 — QR join tokens for fast student enrollment into a group.
+ * Migration 045 — QR join tokens for fast student enrollment into a group.
  * `expires_at` NULL means the token never expires.
  */
-export class GroupJoinTokens0000000000044 implements MigrationInterface {
-  name = 'GroupJoinTokens0000000000044';
+export class GroupJoinTokens0000000000045 implements MigrationInterface {
+  name = 'GroupJoinTokens0000000000045';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

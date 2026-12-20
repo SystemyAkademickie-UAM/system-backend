@@ -11,11 +11,11 @@ ALTER TABLE gamification.enrollments
 `.trim();
 
 /**
- * Migration 042 — adds the per-group student profile bio column
+ * Migration 043 — adds the per-group student profile bio column
  * (`gamification.enrollments.bio`).
  */
-export class StudentProfileBio0000000000042 implements MigrationInterface {
-  name = 'StudentProfileBio0000000000042';
+export class StudentProfileBio0000000000043 implements MigrationInterface {
+  name = 'StudentProfileBio0000000000043';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);

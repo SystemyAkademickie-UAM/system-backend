@@ -22,10 +22,10 @@ DROP INDEX IF EXISTS gamification.idx_enrollments_group_id;
 `.trim();
 
 /**
- * Migration 043 — adds covering indexes for group statistics aggregation queries.
+ * Migration 044 — adds covering indexes for group statistics aggregation queries.
  */
-export class GroupStatisticsIndexes0000000000043 implements MigrationInterface {
-  name = 'GroupStatisticsIndexes0000000000043';
+export class GroupStatisticsIndexes0000000000044 implements MigrationInterface {
+  name = 'GroupStatisticsIndexes0000000000044';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(UP_SQL);
