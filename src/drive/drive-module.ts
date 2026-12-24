@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthAccessModule } from '../auth/access/auth-access.module';
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
 import { AccountEntity } from '../database/entities/account.entity';
 import { DriveEntity } from '../database/entities/drive.entity';
@@ -18,6 +19,7 @@ import { StorageUsageController } from './storage-usage.controller';
   imports: [
     TypeOrmModule.forFeature([DriveEntity, OrganizationEntity, AccountEntity, GroupEntity]),
     AuthTokenSessionModule,
+    AuthAccessModule,
     UserRolesModule,
     OrganizationLogModule,
   ],

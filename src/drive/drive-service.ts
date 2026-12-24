@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, open, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import {
@@ -16,9 +16,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { Repository } from 'typeorm';
 
-import { SessionService } from '../auth/session/session.service';
+import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { DriveEntity } from '../database/entities/drive.entity';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import {
+  DRIVE_ALLOWED_IMAGE_MIME_TYPES,
   DRIVE_API_JSON_STATUS_FORBIDDEN,
   DRIVE_API_JSON_STATUS_OK,
   DRIVE_DEFAULT_ORGANIZATION_ID,
@@ -203,6 +205,7 @@ export class DriveService {
     private readonly driveRepository?: Repository<DriveEntity>,
     @Optional() private readonly imageOptimizer?: ImageOptimizerService,
     @Optional() private readonly storageUsage?: OrganizationStorageUsageService,
+    @Optional() private readonly groupAccessPolicy?: GroupAccessPolicy,
   ) { }
 
   /**
@@ -214,13 +217,8 @@ export class DriveService {
     if (subject === null || organizationId === null || !this.storageUsage) {
       throw new ForbiddenException('Not authorized');
     }
-    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
-    const isAdministrator = await this.userRolesService.userHasRoleInOrganization(
-      subject.userId,
-      organizationId,
-      ADMINISTRATOR_ROLE_NAME,
-    );
-    if (!isLecturer && !isAdministrator) {
+    const canUse = await this.canMutateDrive(subject, organizationId);
+    if (!canUse) {
       throw new ForbiddenException('Not authorized');
     }
     const usage = await this.storageUsage.getUsage(organizationId, { syncLegacyCopies: false });
@@ -240,10 +238,11 @@ export class DriveService {
       throw new BadRequestException('json form field must be a valid JSON string');
     }
     const subject = await this.sessionService.resolveSubjectFromRequest(input.req, payload.auth);
-    const isLecturer = subject !== null
-      && (await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME));
     const organizationId = sessionOrganizationId(subject?.organizationId);
-    if (!isLecturer || subject === null || organizationId === null) {
+    const canUse = subject !== null
+      && organizationId !== null
+      && (await this.canMutateDrive(subject, organizationId));
+    if (!canUse || subject === null || organizationId === null) {
       return {
         statusCode: DRIVE_API_JSON_STATUS_FORBIDDEN,
         method: payload.drive.method,
@@ -293,6 +292,9 @@ export class DriveService {
     const isEntry = purpose === DRIVE_PURPOSE_ENTRY;
     let bytes = bannerFile.buffer;
     let mimeType = detectMimeType(bannerFile.buffer);
+    if (!isAllowedDriveImageMime(mimeType)) {
+      throw new BadRequestException('Only PNG, JPEG, GIF, and WebP images are allowed');
+    }
     let width: number | null = null;
     let height: number | null = null;
     if (isEntry) {
@@ -399,7 +401,7 @@ export class DriveService {
 
     if (this.driveRepository) {
       try {
-        await this.driveRepository.delete({ ref: trimmedRef });
+        await this.driveRepository.delete({ ref: trimmedRef, organizationId });
       } catch {
         // ignore DB delete failure
       }
@@ -479,30 +481,25 @@ export class DriveService {
       throw new BadRequestException('Invalid driveRef format — expected UUID v4');
     }
 
-    // 1. Primary path in requested organization directory
+    if (this.driveRepository) {
+      try {
+        const dbRecord = await this.driveRepository.findOne({ where: { ref: driveRef } });
+        if (dbRecord) {
+          return this.readStoredObjectOrThrow(dbRecord.organizationId, driveRef);
+        }
+      } catch (err) {
+        if (err instanceof NotFoundException || err instanceof BadRequestException) {
+          throw err;
+        }
+      }
+    }
+
     const primaryPath = buildAbsoluteDriveObjectPath(organizationId, driveRef);
     if (existsSync(primaryPath)) {
       const buffer = await readFile(primaryPath);
       return { buffer, contentType: detectMimeType(buffer) };
     }
 
-    // 2. Check DriveEntity database record for actual organizationId
-    if (this.driveRepository) {
-      try {
-        const dbRecord = await this.driveRepository.findOne({ where: { ref: driveRef } });
-        if (dbRecord) {
-          const dbPath = buildAbsoluteDriveObjectPath(dbRecord.organizationId, driveRef);
-          if (existsSync(dbPath)) {
-            const buffer = await readFile(dbPath);
-            return { buffer, contentType: detectMimeType(buffer) };
-          }
-        }
-      } catch {
-        // Ignore DB query errors
-      }
-    }
-
-    // 3. Check default organization folder (storage/drive/1)
     if (organizationId !== DRIVE_DEFAULT_ORGANIZATION_ID) {
       const defaultPath = buildAbsoluteDriveObjectPath(DRIVE_DEFAULT_ORGANIZATION_ID, driveRef);
       if (existsSync(defaultPath)) {
@@ -511,25 +508,50 @@ export class DriveService {
       }
     }
 
-    // 4. Fallback: inspect any organization folder under storage/drive
-    const driveRoot = join(resolveDriveStorageRoot(), 'drive');
-    if (existsSync(driveRoot)) {
-      try {
-        const entries = await readdir(driveRoot, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.isDirectory()) {
-            const candidatePath = join(driveRoot, entry.name, driveRef);
-            if (existsSync(candidatePath)) {
-              const buffer = await readFile(candidatePath);
-              return { buffer, contentType: detectMimeType(buffer) };
-            }
-          }
-        }
-      } catch {
-        // Ignore filesystem iteration errors
-      }
-    }
-
     throw new NotFoundException('Drive object not found');
   }
+
+  private async canMutateDrive(
+    subject: SessionSubject,
+    organizationId: number,
+  ): Promise<boolean> {
+    if (this.groupAccessPolicy) {
+      if (this.groupAccessPolicy.isSuper(subject)) {
+        return true;
+      }
+      if (this.groupAccessPolicy.isOrgAdmin(subject, organizationId)) {
+        return true;
+      }
+      const lecturerId = await this.groupAccessPolicy.lecturerAccountId(subject);
+      return lecturerId !== null && subject.organizationId === organizationId;
+    }
+    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
+    if (isLecturer) {
+      return true;
+    }
+    if (typeof this.userRolesService.userHasRoleInOrganization !== 'function') {
+      return false;
+    }
+    return this.userRolesService.userHasRoleInOrganization(
+      subject.userId,
+      organizationId,
+      ADMINISTRATOR_ROLE_NAME,
+    );
+  }
+
+  private async readStoredObjectOrThrow(
+    organizationId: number,
+    driveRef: string,
+  ): Promise<{ buffer: Buffer; contentType: string }> {
+    const absolutePath = buildAbsoluteDriveObjectPath(organizationId, driveRef);
+    if (!existsSync(absolutePath)) {
+      throw new NotFoundException('Drive object not found');
+    }
+    const buffer = await readFile(absolutePath);
+    return { buffer, contentType: detectMimeType(buffer) };
+  }
+}
+
+function isAllowedDriveImageMime(mimeType: string): boolean {
+  return (DRIVE_ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType);
 }

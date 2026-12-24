@@ -30,6 +30,14 @@ export const DRIVE_PURPOSE_ENTRY = 'entry';
 /** Group banner upload. Bytes are stored unchanged. */
 export const DRIVE_PURPOSE_BANNER = 'banner';
 
+/** Magic-byte MIME types accepted for drive uploads (banner and entry). */
+export const DRIVE_ALLOWED_IMAGE_MIME_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+] as const;
+
 /** Root directory for stored drive files; on Linux use an absolute path (e.g. `/var/maq/storage`). */
 export function resolveDriveStorageRoot(): string {
   const raw = process.env.DRIVE_STORAGE_ROOT?.trim();
