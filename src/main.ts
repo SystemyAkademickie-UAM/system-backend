@@ -3,16 +3,18 @@ import 'dotenv/config';
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import passport from 'passport';
 import { AppModule } from './app-module';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter';
 import { ValidationExceptionFilter } from './common/filters/validation-exception.filter';
 import { buildCorsOptions } from './constants/cors-constants';
+import { buildHelmetCspDirectives } from './constants/helmet-csp-constants';
 import { HTTP_HOST, HTTP_PORT } from './constants/server-constants';
+import { SWAGGER_UI_PATH } from './constants/swagger-constants';
 import { assertRequiredEnv } from './validate-env';
-import { setupSwagger } from './swagger/swagger-setup';
+import { isSwaggerEnabled, setupSwagger } from './swagger/swagger-setup';
 
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'path';
@@ -33,21 +35,18 @@ async function bootstrap(): Promise<void> {
     }
   });
   app.set('trust proxy', 1);
-  app.use(
+  const swaggerDocsPath = `/api/${SWAGGER_UI_PATH}`;
+  const swaggerOn = isSwaggerEnabled();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const allowInlineScripts = swaggerOn && req.path.startsWith(swaggerDocsPath);
     helmet({
       // Static assets under /api/assets are served to the SPA via the /api proxy (prod) or Vite proxy (dev).
       crossOriginResourcePolicy: { policy: 'cross-origin' },
-      // Swagger UI (served same-origin under /api/docs) needs inline script/style; relax CSP accordingly.
       contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-inline'"],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
-          imgSrc: ["'self'", 'data:', 'https:'],
-          connectSrc: ["'self'"],
-        },
+        directives: buildHelmetCspDirectives(allowInlineScripts),
       },
-    }));
+    })(req, res, next);
+  });
   app.use(express.json({ limit: '5mb' }));
   app.use(express.urlencoded({ extended: false }));
   app.use(cookieParser());
