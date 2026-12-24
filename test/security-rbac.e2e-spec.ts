@@ -145,7 +145,13 @@ describe('Security RBAC (e2e)', () => {
   });
 
   function api(token: string) {
-    return request(app.getHttpServer()).set('Authorization', `Bearer ${token}`);
+    const server = request(app.getHttpServer());
+    const authorization = `Bearer ${token}`;
+    return {
+      get: (url: string) => server.get(url).set('Authorization', authorization),
+      post: (url: string) => server.post(url).set('Authorization', authorization),
+      patch: (url: string) => server.patch(url).set('Authorization', authorization),
+    };
   }
 
   async function mint(userId: number, organizationId: number, activeRole: string): Promise<string> {
