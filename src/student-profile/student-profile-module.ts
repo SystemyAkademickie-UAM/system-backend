@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthAccessModule } from '../auth/access/auth-access.module';
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -12,6 +13,7 @@ import { StudentProfileService } from './student-profile-service';
   imports: [
     TypeOrmModule.forFeature([EnrollmentEntity, GroupEntity]),
     AuthTokenSessionModule,
+    AuthAccessModule,
     UserRolesModule,
   ],
   controllers: [StudentProfileController],

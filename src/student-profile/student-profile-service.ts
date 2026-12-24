@@ -3,6 +3,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { GROUP_RESPONSE_GROUP_ID_OFFSET, toInternalGroupId } from '../constants/group-api-constants';
 import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME, STUDENT_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
@@ -127,7 +128,8 @@ export class StudentProfileService {
     @InjectRepository(EnrollmentEntity)
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     @InjectRepository(GroupEntity)
-    private readonly groupRepository: Repository<GroupEntity>) {}
+    private readonly groupRepository: Repository<GroupEntity>,
+    private readonly groupAccessPolicy: GroupAccessPolicy) {}
 
   /**
    * Creates, updates, or clears the authenticated student's own bio for the given group.
@@ -186,13 +188,7 @@ export class StudentProfileService {
   }
 
   private findStudentAccountId(subject: SessionSubject): Promise<number | null> {
-    if (subject.organizationId != null) {
-      return this.userRolesService.findAccountIdForRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        STUDENT_ROLE_NAME);
-    }
-    return this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+    return this.groupAccessPolicy.studentAccountId(subject);
   }
 
   async getStudentProfile(
@@ -212,55 +208,38 @@ export class StudentProfileService {
 
     let targetStudentAccountId: number;
 
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    const isAdmin =
-      subject.organizationId != null
-        ? await this.userRolesService.userHasRoleInOrganization(
-            subject.userId,
-            subject.organizationId,
-            ADMINISTRATOR_ROLE_NAME,
-          )
-        : await this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
-
     const impersonated = req.headers?.['x-impersonate-student'];
     const parsedImpersonated = impersonated ? parseInt(String(impersonated), 10) : undefined;
     const effectiveRequestedId =
       requestedStudentAccountId ??
       (Number.isFinite(parsedImpersonated) ? parsedImpersonated : undefined);
 
+    const canManage = await this.groupAccessPolicy.canManageGroup(subject, internalGroupId);
+
     if (effectiveRequestedId !== undefined) {
-      if (isSuper || isAdmin) {
+      if (canManage) {
+        const groupOrgId = await this.groupAccessPolicy.groupOrganizationId(internalGroupId);
+        const impersonatedOrg = await this.dataSource.query<{ organization_id: number }[]>(
+          `SELECT organization_id FROM auth.accounts WHERE id = $1 AND role = $2`,
+          [effectiveRequestedId, STUDENT_ROLE_NAME],
+        );
+        if (
+          groupOrgId === null ||
+          impersonatedOrg.length === 0 ||
+          Number(impersonatedOrg[0].organization_id) !== groupOrgId
+        ) {
+          return { error: 'Forbidden' };
+        }
         targetStudentAccountId = effectiveRequestedId;
       } else {
-        const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-          subject.userId,
-          LECTURER_ROLE_NAME,
-        );
-        if (lecturerAccountId !== null) {
-          const isOwner = await this.dataSource.query<{ id: number }[]>(
-            `SELECT id FROM education.groups WHERE id = $1 AND teacher_account_id = $2`,
-            [internalGroupId, lecturerAccountId],
-          );
-          if (!isOwner || isOwner.length === 0) {
-            return { error: 'Forbidden' };
-          }
-          targetStudentAccountId = effectiveRequestedId;
-        } else {
-          const studentAccountId = await this.userRolesService.findAccountIdForRole(
-            subject.userId,
-            STUDENT_ROLE_NAME,
-          );
-          if (studentAccountId === null || studentAccountId !== effectiveRequestedId) {
-            return { error: 'Unauthorized' };
-          }
-          targetStudentAccountId = studentAccountId;
+        const studentAccountId = await this.groupAccessPolicy.studentAccountId(subject);
+        if (studentAccountId === null || studentAccountId !== effectiveRequestedId) {
+          return { error: 'Unauthorized' };
         }
+        targetStudentAccountId = studentAccountId;
       }
     } else {
-      const studentAccountId = await this.userRolesService.findAccountIdForRole(
-        subject.userId,
-        STUDENT_ROLE_NAME,
-      );
+      const studentAccountId = await this.groupAccessPolicy.studentAccountId(subject);
       if (studentAccountId === null) {
         return { error: 'Brak profilu studenta dla tego użytkownika' };
       }

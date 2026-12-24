@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
+import { AccountEntity } from '../database/entities/account.entity';
 import { BadgeEntity } from '../database/entities/badge.entity';
 import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
@@ -54,6 +55,7 @@ import { ShopTemplatesController } from './shop-templates-controller';
       ShopListingBadgePromotionEntity,
       ShopListingRankPromotionEntity,
       StudentStatsEntity,
+      AccountEntity,
     ]),
     AuthTokenSessionModule,
     UserRolesModule,

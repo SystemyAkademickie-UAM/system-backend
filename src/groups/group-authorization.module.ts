@@ -1,18 +1,12 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthAccessModule } from '../auth/access/auth-access.module';
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
-import { GroupEntity } from '../database/entities/group.entity';
-import { UserRolesModule } from '../user-roles/user-roles-module';
 import { GroupAuthorizationService } from './group-authorization.service';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([GroupEntity]),
-    AuthTokenSessionModule,
-    UserRolesModule,
-  ],
+  imports: [AuthTokenSessionModule, AuthAccessModule],
   providers: [GroupAuthorizationService],
-  exports: [GroupAuthorizationService],
+  exports: [GroupAuthorizationService, AuthAccessModule],
 })
 export class GroupAuthorizationModule {}

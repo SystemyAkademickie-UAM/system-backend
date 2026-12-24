@@ -20,6 +20,7 @@ import { ActivityEntity } from '../database/entities/activity.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { BacklogService } from '../backlog/backlog-service';
 import { parseStageRequest, type ParsedStageRequest } from './stage-request-parser';
@@ -54,7 +55,8 @@ export class StagesService {
     @InjectRepository(GroupEntity)
     private readonly groupRepository: Repository<GroupEntity>,
     private readonly backlogService: BacklogService,
-    private readonly groupAuthorizationService: GroupAuthorizationService) {}
+    private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy) {}
 
   async handleStage(
     req: Request,
@@ -104,7 +106,7 @@ export class StagesService {
       return { statusCode: STAGE_API_JSON_STATUS_OK, method: 'post', stage: STAGE_RESPONSE_NOT_CREATED_ID };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, internalGroupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, internalGroupId);
       const entity = this.stageRepository.create({
         groupId: internalGroupId,
         name: body.name.trim(),
@@ -145,7 +147,7 @@ export class StagesService {
       return { statusCode: STAGE_API_JSON_STATUS_OK, method: 'modify', stage: STAGE_RESPONSE_NOT_FOUND_ID };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, existing.groupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, existing.groupId);
       if (body.name !== undefined) {
         existing.name = body.name.trim();
       }
@@ -188,7 +190,7 @@ export class StagesService {
       return { statusCode: STAGE_API_JSON_STATUS_OK, method: 'remove', stage: STAGE_RESPONSE_NOT_FOUND_ID };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, existing.groupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, existing.groupId);
       const deleted = await this.deleteStageAndLinkedRows(body.stageId);
       if (!deleted) {
         return { statusCode: STAGE_API_JSON_STATUS_OK, method: 'remove', stage: STAGE_RESPONSE_NOT_FOUND_ID };
@@ -240,36 +242,50 @@ export class StagesService {
       return { statusCode: STAGE_API_JSON_STATUS_FORBIDDEN, method: 'retrieve', stage: STAGE_RESPONSE_NOT_AUTHORIZED_ID };
     }
     
-    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
-    let showHiddenStages = false;
-    if (isLecturer && body.groupId) {
-      showHiddenStages = await this.groupAuthorizationService.isLecturerOwner(
-        subject.userId,
-        toInternalGroupId(body.groupId));
-    } else if (isLecturer && body.stageId) {
+    if (!body.groupId && !body.stageId) {
+      return {
+        statusCode: STAGE_API_JSON_STATUS_FORBIDDEN,
+        method: 'retrieve',
+        stage: STAGE_RESPONSE_NOT_AUTHORIZED_ID,
+      };
+    }
+
+    let internalGroupId: number | null = null;
+    if (body.groupId) {
+      internalGroupId = toInternalGroupId(body.groupId);
+    } else if (body.stageId) {
       const stageForAccess = await this.stageRepository.findOne({
         where: { id: body.stageId },
         select: ['groupId'],
       });
-      if (stageForAccess) {
-        showHiddenStages = await this.groupAuthorizationService.isLecturerOwner(
-          subject.userId,
-          stageForAccess.groupId);
-      }
+      internalGroupId = stageForAccess?.groupId ?? null;
     }
+    if (internalGroupId === null) {
+      return { statusCode: STAGE_API_JSON_STATUS_OK, method: 'retrieve', stage: 0, stages: [] };
+    }
+    try {
+      await this.groupAccessPolicy.assertCanReadGroup(subject, internalGroupId);
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        return {
+          statusCode: STAGE_API_JSON_STATUS_FORBIDDEN,
+          method: 'retrieve',
+          stage: STAGE_RESPONSE_NOT_AUTHORIZED_ID,
+        };
+      }
+      throw err;
+    }
+    const showHiddenStages = await this.groupAuthorizationService.isLecturerOwner(subject, internalGroupId);
     const visibilityCondition = showHiddenStages ? {} : { visibilityStatus: 1 };
 
     try {
       let stages: StageEntity[];
       const order = { displayOrder: { direction: 'ASC', nulls: 'LAST' }, id: 'ASC' } as any;
       if (body.groupId) {
-        const internalGroupId = toInternalGroupId(body.groupId);
         stages = await this.stageRepository.find({ where: { groupId: internalGroupId, ...visibilityCondition }, order });
-      } else if (body.stageId) {
+      } else {
         const single = await this.stageRepository.findOne({ where: { id: body.stageId, ...visibilityCondition } });
         stages = single ? [single] : [];
-      } else {
-        stages = await this.stageRepository.find({ where: { ...visibilityCondition }, order });
       }
       return {
         statusCode: STAGE_API_JSON_STATUS_OK,
@@ -309,7 +325,7 @@ export class StagesService {
       return { statusCode: STAGE_API_JSON_STATUS_FORBIDDEN, method: 'reorder', stage: STAGE_RESPONSE_NOT_AUTHORIZED_ID };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, internalGroupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, internalGroupId);
     } catch (err) {
       if (err instanceof ForbiddenException) {
         return { statusCode: STAGE_API_JSON_STATUS_FORBIDDEN, method: 'reorder', stage: STAGE_RESPONSE_NOT_AUTHORIZED_ID };

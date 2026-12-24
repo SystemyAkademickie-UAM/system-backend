@@ -250,10 +250,7 @@ export class BadgeTiersService {
   private async assertCanReadGroupTiers(req: Request, groupId: number, queryAuth?: string): Promise<boolean> {
     const subject = await this.requireSubject(req, queryAuth);
     await this.assertGroupExists(groupId);
-    const isOwner = await this.groupAuthorizationService.isLecturerOwner(
-      subject.userId,
-      groupId,
-      subject.organizationId);
+    const isOwner = await this.groupAuthorizationService.isLecturerOwner(subject, groupId);
     if (isOwner) {
       return true;
     }
@@ -264,10 +261,7 @@ export class BadgeTiersService {
   private async assertGroupManager(req: Request, groupId: number, queryAuth?: string): Promise<void> {
     const subject = await this.requireSubject(req, queryAuth);
     await this.assertGroupExists(groupId);
-    const isOwner = await this.groupAuthorizationService.isLecturerOwner(
-      subject.userId,
-      groupId,
-      subject.organizationId);
+    const isOwner = await this.groupAuthorizationService.isLecturerOwner(subject, groupId);
     if (!isOwner) {
       throw new ForbiddenException('Not authorized to manage badge tiers in this group');
     }

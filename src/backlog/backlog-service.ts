@@ -8,6 +8,7 @@ import { GroupEntity } from '../database/entities/group.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { AccountEntity } from '../database/entities/account.entity';
 import { UserEntity } from '../database/entities/user.entity';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import {
@@ -151,6 +152,7 @@ export class BacklogService {
     private readonly userRepository: Repository<UserEntity>,
     private readonly sessionService: SessionService,
     private readonly userRolesService: UserRolesService,
+    private readonly groupAccessPolicy: GroupAccessPolicy,
     @Optional() private readonly organizationLogService?: OrganizationLogService,
     @Optional() private readonly groupStatisticsCache?: GroupStatisticsCacheService) {}
 
@@ -881,14 +883,7 @@ export class BacklogService {
       return { error: 'Unauthorized' };
     }
 
-    const primaryRole = await this.userRolesService.resolvePrimaryRoleForUser(subject.userId);
-    if (primaryRole !== STUDENT_ROLE_NAME) {
-      return { error: 'Forbidden: Requires privilege' };
-    }
-
-    const studentAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      STUDENT_ROLE_NAME);
+    const studentAccountId = await this.groupAccessPolicy.studentAccountId(subject);
     if (studentAccountId === null) {
       return { error: 'Forbidden: Student account not found' };
     }
@@ -922,19 +917,6 @@ export class BacklogService {
       return { error: 'Unauthorized' };
     }
 
-    const primaryRole = await this.userRolesService.resolvePrimaryRoleForUser(subject.userId);
-    if (!primaryRole) {
-      return { error: 'Forbidden: No role found' };
-    }
-
-    const hasPrivileges =
-      primaryRole === SUPER_ROLE_NAME ||
-      primaryRole === ADMINISTRATOR_ROLE_NAME ||
-      primaryRole === LECTURER_ROLE_NAME;
-    if (!hasPrivileges) {
-      return { error: 'Forbidden: Requires privileges' };
-    }
-
     let internalGroupId: number;
     try {
       internalGroupId = toInternalGroupId(publicGroupId);
@@ -942,23 +924,13 @@ export class BacklogService {
       throw new BadRequestException('Invalid group ID');
     }
 
-    if (primaryRole === LECTURER_ROLE_NAME || primaryRole === ADMINISTRATOR_ROLE_NAME) {
-      const accountId = await this.userRolesService.findAccountIdForRole(
-        subject.userId,
-        primaryRole);
-      if (accountId === null) {
+    if (!(await this.groupAccessPolicy.canManageGroup(subject, internalGroupId))) {
+      const staffInSession = await this.groupAccessPolicy.isStaffInSessionOrg(subject);
+      const lecturerId = await this.groupAccessPolicy.lecturerAccountId(subject);
+      if (!staffInSession && lecturerId === null) {
         return { error: 'Forbidden: Requires privileges' };
       }
-
-      const isOwner = await this.groupRepository.exist({
-        where: {
-          id: internalGroupId,
-          teacherAccountId: accountId,
-        },
-      });
-      if (!isOwner) {
-        return { error: 'Forbidden: You are not the owner of this group' };
-      }
+      return { error: 'Forbidden: You are not the owner of this group' };
     }
 
     return { internalGroupId };
