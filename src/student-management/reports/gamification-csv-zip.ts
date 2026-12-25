@@ -60,10 +60,13 @@ function completionsModelFromGamification(report: GroupGamificationReport): Comp
  */
 export function buildGamificationCsvZip(input: GamificationCsvZipInput): Buffer {
   const names = GAMIFICATION_ZIP_ENTRY_NAMES[csvLang(input.lang)];
+  const parsedDate = new Date(input.report.generatedAt);
+  const modifiedAt = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
   const entries = [
     {
       name: names.participants,
       data: Buffer.from(input.renderParticipantsCsv(input.report, input.lang), 'utf8'),
+      modifiedAt,
     },
     {
       name: names.completions,
@@ -71,14 +74,17 @@ export function buildGamificationCsvZip(input: GamificationCsvZipInput): Buffer 
         renderCompletionsCsv(completionsModelFromGamification(input.report), input.lang),
         'utf8',
       ),
+      modifiedAt,
     },
     {
       name: names.shop,
       data: Buffer.from(input.renderShopItemsCsv(input.shop, input.lang), 'utf8'),
+      modifiedAt,
     },
     {
       name: names.statistics,
       data: Buffer.from(renderStatisticsCsv(input.statistics, input.lang), 'utf8'),
+      modifiedAt,
     },
   ];
   if (entries.length !== GAMIFICATION_ZIP_ENTRY_COUNT) {
