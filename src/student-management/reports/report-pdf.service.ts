@@ -5,6 +5,7 @@ import {
   REPORT_PDF_TOO_MANY_STUDENTS_MESSAGE,
 } from '../../constants/group-report-constants';
 import type { GroupGamificationReport, GroupShopReport } from '../group-gamification-report.types';
+import type { GroupReportStatistics } from './group-report-statistics';
 import { buildReportDocument } from './report-pdf.content';
 import {
   parseGamificationPdfFilters,
@@ -54,6 +55,7 @@ export interface RenderPdfInput {
   readonly lang: ReportLang;
   readonly filters?: GamificationPdfFilterInput;
   readonly shop?: GroupShopReport;
+  readonly statistics?: GroupReportStatistics;
 }
 
 /**
@@ -76,6 +78,7 @@ export class ReportPdfService {
       model: input.model,
       filters,
       shop: input.shop,
+      statistics: input.statistics,
     });
     return collectPdf(getPrinter().createPdfKitDocument(definition));
   }

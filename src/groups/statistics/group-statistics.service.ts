@@ -187,6 +187,24 @@ export class GroupStatisticsService {
     );
   }
 
+  /**
+   * Cached statistics for an internal group id. Skips the member check.
+   * Callers must already have authorized the group (report endpoints).
+   * Does not change GET /groups/:groupId/statistics.
+   */
+  async getComputedGroupStatistics(internalGroupId: number): Promise<GroupStatisticsResponseBody> {
+    const group = await this.groupRepository.findOne({
+      where: { id: internalGroupId },
+    });
+    if (!group) {
+      throw new NotFoundException('Group not found');
+    }
+    return this.cacheService.getOrCompute(
+      internalGroupId,
+      () => this.computeGroupStatistics(group),
+    );
+  }
+
   private async assertCanViewGroupStatistics(
     subject: SessionSubject,
     group: GroupEntity,

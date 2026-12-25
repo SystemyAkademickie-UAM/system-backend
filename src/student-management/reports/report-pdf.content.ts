@@ -11,6 +11,7 @@ import type {
   GroupReportStudent,
   GroupShopReport,
 } from '../group-gamification-report.types';
+import type { GroupReportStatistics } from './group-report-statistics';
 import type {
   CompletionMatrixReport,
   CompletionReportActivity,
@@ -53,6 +54,7 @@ export interface PdfDocumentInput {
   readonly model: object;
   readonly filters?: GamificationPdfFilters;
   readonly shop?: GroupShopReport;
+  readonly statistics?: GroupReportStatistics;
 }
 
 /** pdfmake document definition for one report. */
@@ -66,12 +68,10 @@ export function buildReportDocument(input: PdfDocumentInput): Record<string, unk
     pageMargins: [REPORT_PDF_MARGIN_PT, REPORT_PDF_MARGIN_PT + 16, REPORT_PDF_MARGIN_PT, REPORT_PDF_MARGIN_PT + 8],
     defaultStyle: { font: 'Roboto', fontSize: REPORT_PDF_BASE_FONT_SIZE },
     info: { title: pdfText(built.title) },
-    header: (currentPage: number, pageCount: number) => ({
+    header: () => ({
       margin: [REPORT_PDF_MARGIN_PT, 12, REPORT_PDF_MARGIN_PT, 0],
-      columns: [
-        { text: pdfText(`${built.groupName} · ${built.typeLabel} · ${day}`), fontSize: REPORT_PDF_BASE_FONT_SIZE },
-        { text: pageLabel(lang, currentPage, pageCount), alignment: 'right', fontSize: REPORT_PDF_BASE_FONT_SIZE },
-      ],
+      text: pdfText(`${built.groupName} · ${built.typeLabel} · ${day}`),
+      fontSize: REPORT_PDF_BASE_FONT_SIZE,
     }),
     footer: (currentPage: number, pageCount: number) => ({
       margin: [REPORT_PDF_MARGIN_PT, 0, REPORT_PDF_MARGIN_PT, 10],
@@ -94,7 +94,13 @@ interface BuiltBody {
 function buildBody(input: PdfDocumentInput): BuiltBody {
   switch (input.type) {
     case REPORT_TYPE_GAMIFICATION:
-      return buildGamification(input.lang, input.model as GroupGamificationReport, input.filters, input.shop);
+      return buildGamification(
+        input.lang,
+        input.model as GroupGamificationReport,
+        input.filters,
+        input.shop,
+        input.statistics,
+      );
     case REPORT_TYPE_SHOP:
       return buildShop(input.lang, input.model as GroupShopReport);
     case REPORT_TYPE_PARTICIPANT:
@@ -114,6 +120,7 @@ function buildGamification(
   report: GroupGamificationReport,
   filters: GamificationPdfFilters | undefined,
   shop: GroupShopReport | undefined,
+  statistics: GroupReportStatistics | undefined,
 ): BuiltBody {
   const applied = filters ?? { rankId: null, stageId: null, onlyIncomplete: false, query: '' };
   const students = filterGamificationStudents(report, applied);
@@ -123,9 +130,8 @@ function buildGamification(
   const view: GroupGamificationReport = { ...report, students, activities };
   const title = lang === ReportLang.En ? `Group report: ${report.group.name}` : `Raport grupy: ${report.group.name}`;
   const content: PdfNode[] = [
-    ...titleBlock(lang, title, report.group.name, report.generatedAt, filterLines(lang, report, applied, students.length)),
-    heading(lang === ReportLang.En ? 'Summary' : 'Podsumowanie'),
-    kpiRow(gamificationKpis(lang, view)),
+    ...titleBlock(lang, title, report.group.name, report.generatedAt, filterLines(lang, report, applied, students.length), false),
+    ...headingWithFirst(lang === ReportLang.En ? 'Summary' : 'Podsumowanie', kpiRow(gamificationKpis(lang, view))),
     heading(lang === ReportLang.En ? 'Ranks' : 'Rangi'),
     dataTable(
       lang === ReportLang.En ? ['Rank', 'Required points', 'Participants'] : ['Ranga', 'Wymagane punkty', 'Uczestnicy'],
@@ -134,12 +140,15 @@ function buildGamification(
       [1, 2],
     ),
     heading(lang === ReportLang.En ? 'Participants' : 'Uczestnicy'),
+    { text: lang === ReportLang.En ? 'Items: owned / purchased / used' : 'Przedmioty: posiadane / kupione / użyte', fontSize: REPORT_PDF_BASE_FONT_SIZE, margin: [0, 0, 0, 3] },
     participantTable(lang, view),
     heading(lang === ReportLang.En ? 'Activities by stage' : 'Aktywności według etapów'),
     ...stageTables(lang, view),
     heading(lang === ReportLang.En ? 'Completion matrix' : 'Macierz zaliczeń'),
     ...matrixSection(lang, students.map((student) => ({
-      label: personLabel(student),
+      name: student.name,
+      surname: student.surname,
+      nickname: student.nickname,
       percent: `${completionPercent(student.activities.completed, student.activities.total)}%`,
       done: (activityId: number) => student.activities.items.some(
         (item) => item.activityId === activityId && item.status === COMPLETED_STATUS,
@@ -152,6 +161,9 @@ function buildGamification(
   ];
   if (shop !== undefined) {
     content.push(heading(lang === ReportLang.En ? 'Shop' : 'Sklep'), ...shopSections(lang, shop, false));
+  }
+  if (statistics !== undefined) {
+    content.push(...groupStatisticsSection(lang, statistics));
   }
   return {
     title,
@@ -175,16 +187,15 @@ function buildShop(lang: ReportLang, report: GroupShopReport): BuiltBody {
     content: [
       ...titleBlock(lang, title, report.group.name, report.generatedAt, [
         lang === ReportLang.En ? `Shop is ${open}` : `Sklep jest ${open}`,
-      ]),
-      heading(lang === ReportLang.En ? 'Totals' : 'Sumy'),
-      kpiRow([
+      ], false),
+      ...headingWithFirst(lang === ReportLang.En ? 'Totals' : 'Sumy', kpiRow([
         [lang === ReportLang.En ? 'Purchases' : 'Zakupy', String(report.totals.purchases)],
         [lang === ReportLang.En ? 'Uses' : 'Użycia', String(report.totals.uses)],
         [lang === ReportLang.En ? 'Revenue' : 'Przychód', String(report.totals.revenue)],
         [lang === ReportLang.En ? 'Buyers' : 'Kupujący', String(report.totals.distinctBuyers)],
         [lang === ReportLang.En ? 'Listed' : 'Wystawione', String(report.totals.itemsListed)],
         [lang === ReportLang.En ? 'Never bought' : 'Niesprzedane', String(report.totals.itemsNeverBought)],
-      ]),
+      ])),
       ...shopSections(lang, report, true),
     ],
   };
@@ -204,14 +215,14 @@ function buildMatrixReport(lang: ReportLang, type: ReportType, report: Completio
       : (lang === ReportLang.En ? 'completions' : 'zaliczenia'),
     generatedAt: report.generatedAt,
     content: [
-      ...titleBlock(lang, title, report.group.name, report.generatedAt, [
-        lang === ReportLang.En
-          ? `Filters: none — all ${students.length} participants`
-          : `Filtry: brak — wszyscy ${students.length} uczestników`,
-        lang === ReportLang.En
-          ? `Showing ${students.length} of ${students.length} participants`
-          : `Pokazano ${students.length} z ${students.length} uczestników`,
-      ]),
+      ...titleBlock(
+        lang,
+        title,
+        report.group.name,
+        report.generatedAt,
+        [],
+        type === REPORT_TYPE_STAGE,
+      ),
       heading(lang === ReportLang.En ? 'Completion by activity' : 'Zaliczenie według aktywności'),
       dataTable(
         lang === ReportLang.En ? ['Activity', 'Completed', '%'] : ['Aktywność', 'Zaliczone', '%'],
@@ -228,7 +239,9 @@ function buildMatrixReport(lang: ReportLang, type: ReportType, report: Completio
       ),
       heading(lang === ReportLang.En ? 'Completion matrix' : 'Macierz zaliczeń'),
       ...matrixSection(lang, students.map((student) => ({
-        label: `${student.surname} ${student.name}`.trim(),
+        name: student.name,
+        surname: student.surname,
+        nickname: student.nickname,
         percent: `${completionPercent(student.completed, student.total)}%`,
         done: (activityId: number) => isCompletionDone(student, activityId),
       })), report.activities.map((activity) => ({
@@ -246,14 +259,12 @@ function buildParticipant(lang: ReportLang, report: CompletionMatrixReport): Bui
   const name = person === undefined
     ? ''
     : `${person.surname} ${person.name}`.trim();
-  const nickname = person?.nickname ? `@${person.nickname}` : '';
   const title = lang === ReportLang.En ? `Participant report: ${name}` : `Raport uczestnika: ${name}`;
   const summary = report.summary ?? emptyParticipantSummary(student?.completed ?? 0, student?.total ?? 0);
   const stages = groupCompletionStages(report.activities);
+  const identity = participantIdentityLine(lang, person);
   const content: PdfNode[] = [
-    ...titleBlock(lang, title, report.group.name, report.generatedAt, [
-      pdfText(`${name} ${nickname}`.trim()),
-    ].filter((line) => line.length > 0)),
+    ...titleBlock(lang, title, report.group.name, report.generatedAt, identity.length > 0 ? [identity] : [], true),
     heading(lang === ReportLang.En ? 'Summary' : 'Podsumowanie'),
     ...participantSummaryRows(lang, summary),
   ];
@@ -311,8 +322,8 @@ function shopSections(lang: ReportLang, report: GroupShopReport, includePurchase
     heading(lang === ReportLang.En ? 'Items' : 'Przedmioty'),
     dataTable(
       lang === ReportLang.En
-        ? ['Item', 'Price', 'Stock', 'Purchased', 'Used', 'Owned', 'Revenue', 'Buyers', 'Last purchase', 'Notes']
-        : ['Przedmiot', 'Cena', 'Stan', 'Kupione', 'Użyte', 'Posiadane', 'Przychód', 'Kupujący', 'Ostatni zakup', 'Uwagi'],
+        ? ['Item', 'Price', 'Stock', 'Purchased', 'Used', 'Owned', 'Buyers', 'Last purchase', 'Notes']
+        : ['Przedmiot', 'Cena', 'Stan', 'Kupione', 'Użyte', 'Posiadane', 'Kupujący', 'Ostatni zakup', 'Uwagi'],
       report.items.map((item) => [
         item.name,
         item.basePrice === null ? '' : String(item.basePrice),
@@ -320,22 +331,30 @@ function shopSections(lang: ReportLang, report: GroupShopReport, includePurchase
         String(item.purchasedCount),
         String(item.usedCount),
         String(item.ownedNow),
-        String(item.revenue),
         String(item.buyers),
-        item.lastPurchaseAt ?? '',
+        item.lastPurchaseAt === null ? '' : formatReportTimestamp(item.lastPurchaseAt, lang),
         shopNotes(lang, item.listed, item.isExtraLife),
       ]),
-      ['*', 40, 36, 48, 36, 52, 48, 48, 70, 70],
-      [1, 2, 3, 4, 5, 6, 7],
+      ['*', 40, 36, 48, 36, 52, 48, 70, 70],
+      [1, 2, 3, 4, 5, 6],
     ),
   ];
   if (includePurchases && report.purchases !== undefined) {
     nodes.push(heading(lang === ReportLang.En ? 'Purchase log' : 'Dziennik zakupów'));
     nodes.push(dataTable(
-      lang === ReportLang.En ? ['At', 'Student', 'Item', 'Price'] : ['Kiedy', 'Uczestnik', 'Przedmiot', 'Cena'],
-      report.purchases.map((entry) => [entry.at, entry.student, entry.itemName, String(entry.price)]),
-      ['*', '*', '*', 50],
-      [3],
+      lang === ReportLang.En
+        ? ['At', 'First name', 'Last name', 'Nickname', 'Item', 'Price']
+        : ['Kiedy', 'Imię', 'Nazwisko', 'Pseudonim', 'Przedmiot', 'Cena'],
+      report.purchases.map((entry) => [
+        formatReportTimestamp(entry.at, lang),
+        entry.studentName ?? '',
+        entry.studentSurname ?? entry.student,
+        entry.studentNickname ?? '',
+        entry.itemName,
+        String(entry.price),
+      ]),
+      ['*', '*', '*', '*', '*', 50],
+      [5],
     ));
   }
   return nodes;
@@ -380,7 +399,9 @@ function participantTable(lang: ReportLang, report: GroupGamificationReport): Pd
   const lives = report.group.livesEnabled;
   const headers = [
     '#',
-    lang === ReportLang.En ? 'Participant' : 'Uczestnik',
+    lang === ReportLang.En ? 'First name' : 'Imię',
+    lang === ReportLang.En ? 'Last name' : 'Nazwisko',
+    lang === ReportLang.En ? 'Nickname' : 'Pseudonim',
     lang === ReportLang.En ? 'Rank' : 'Ranga',
     lang === ReportLang.En ? 'Balance' : 'Saldo',
     lang === ReportLang.En ? 'Earned' : 'Zdobyte',
@@ -391,7 +412,7 @@ function participantTable(lang: ReportLang, report: GroupGamificationReport): Pd
   headers.push(
     lang === ReportLang.En ? 'Activities' : 'Aktywności',
     lang === ReportLang.En ? 'Badges' : 'Odznaki',
-    lang === ReportLang.En ? 'Items' : 'Przedmioty',
+    lang === ReportLang.En ? 'Items (owned/purch./used)' : 'Przedmioty (pos./kup./uż.)',
   );
   const rows = report.students.map((student, index) => {
     const percent = completionPercent(student.activities.completed, student.activities.total);
@@ -402,7 +423,9 @@ function participantTable(lang: ReportLang, report: GroupGamificationReport): Pd
     const owned = student.items.owned.reduce((total, item) => total + item.quantity, 0);
     const cells = [
       String(index + 1),
-      personLabel(student),
+      student.name,
+      student.surname,
+      student.nickname,
       student.rank?.name ?? (lang === ReportLang.En ? 'none' : 'brak'),
       String(student.currency),
       String(student.totalEarned),
@@ -418,9 +441,9 @@ function participantTable(lang: ReportLang, report: GroupGamificationReport): Pd
     return cells;
   });
   const widths = lives
-    ? [18, '*', 60, 40, 40, 40, 70, '*', 60]
-    : [18, '*', 60, 40, 40, 70, '*', 60];
-  const numeric = lives ? [0, 3, 4, 5] : [0, 3, 4];
+    ? [18, '*', '*', '*', 50, 36, 36, 36, 60, '*', 70]
+    : [18, '*', '*', '*', 50, 36, 36, 60, '*', 70];
+  const numeric = lives ? [0, 5, 6, 7] : [0, 5, 6];
   return dataTable(headers, rows, widths, numeric);
 }
 
@@ -459,7 +482,9 @@ function stageTables(lang: ReportLang, report: GroupGamificationReport): PdfNode
 }
 
 interface MatrixPerson {
-  readonly label: string;
+  readonly name: string;
+  readonly surname: string;
+  readonly nickname: string;
   readonly percent: string;
   readonly done: (activityId: number) => boolean;
 }
@@ -489,16 +514,20 @@ function matrixSection(lang: ReportLang, people: readonly MatrixPerson[], activi
       [],
     ));
     const headers = [
-      lang === ReportLang.En ? 'Participant' : 'Uczestnik',
+      lang === ReportLang.En ? 'First name' : 'Imię',
+      lang === ReportLang.En ? 'Last name' : 'Nazwisko',
+      lang === ReportLang.En ? 'Nickname' : 'Pseudonim',
       '%',
       ...slice.map((_, index) => `A${start + index + 1}`),
     ];
     const rows = people.map((person) => [
-      person.label,
+      person.name,
+      person.surname,
+      person.nickname,
       person.percent,
       ...slice.map((activity) => (person.done(activity.id) ? COMPLETED_MARK : MISSING_MARK)),
     ]);
-    nodes.push(dataTable(headers, rows, ['*', 36, ...slice.map(() => '*')], [1]));
+    nodes.push(dataTable(headers, rows, ['*', '*', '*', 36, ...slice.map(() => '*')], [3]));
   }
   return nodes;
 }
@@ -515,10 +544,7 @@ function filterLines(
     ? `Showing ${matched} of ${total} participants`
     : `Pokazano ${matched} z ${total} uczestników`;
   if (!active) {
-    const none = lang === ReportLang.En
-      ? `Filters: none — all ${total} participants`
-      : `Filtry: brak — wszyscy ${total} uczestników`;
-    return [none, showing];
+    return [];
   }
   const parts: string[] = [];
   if (filters.rankId === 'none') {
@@ -541,31 +567,189 @@ function filterLines(
   return [`${prefix}: ${parts.join(', ')}`, showing];
 }
 
-function titleBlock(lang: ReportLang, title: string, groupName: string, generatedAt: string, lines: readonly string[]): PdfNode[] {
-  return [
+function titleBlock(
+  lang: ReportLang,
+  title: string,
+  groupName: string,
+  generatedAt: string,
+  lines: readonly string[],
+  showGroupName: boolean,
+): PdfNode[] {
+  const generatedLabel = lang === ReportLang.En ? 'Generated' : 'Wygenerowano';
+  const nodes: PdfNode[] = [
     { text: pdfText(title), fontSize: REPORT_PDF_TITLE_FONT_SIZE, bold: true, margin: [0, 0, 0, 2] },
-    { text: pdfText(groupName), fontSize: 11, margin: [0, 0, 0, 2] },
-    { text: formatReportTimestamp(generatedAt, lang), fontSize: REPORT_PDF_BASE_FONT_SIZE, margin: [0, 0, 0, 2] },
-    ...lines.map((line) => ({ text: pdfText(line), fontSize: REPORT_PDF_BASE_FONT_SIZE, margin: [0, 0, 0, 1] })),
   ];
+  if (showGroupName) {
+    nodes.push({ text: pdfText(groupName), fontSize: 11, margin: [0, 0, 0, 2] });
+  }
+  nodes.push({
+    text: `${generatedLabel}: ${formatReportTimestamp(generatedAt, lang)}`,
+    fontSize: REPORT_PDF_BASE_FONT_SIZE,
+    margin: [0, 0, 0, 2],
+  });
+  nodes.push(...lines.map((line) => ({ text: pdfText(line), fontSize: REPORT_PDF_BASE_FONT_SIZE, margin: [0, 0, 0, 1] })));
+  return nodes;
+}
+
+function groupStatisticsSection(lang: ReportLang, statistics: GroupReportStatistics): PdfNode[] {
+  const en = lang === ReportLang.En;
+  const membersRow = kpiRow([
+    [en ? 'Enrolled' : 'Zapisani', String(statistics.members.enrolledStudents)],
+    [en ? 'Active 7d' : 'Aktywni 7 dni', String(statistics.members.activeLast7Days)],
+    [en ? 'Active 30d' : 'Aktywni 30 dni', String(statistics.members.activeLast30Days)],
+    [en ? 'Posts' : 'Wpisy', String(statistics.members.postsPublished)],
+  ]);
+  const currencyRow = kpiRow([
+    [en ? 'Earned' : 'Zdobyte', String(statistics.currency.totalEarned)],
+    [en ? 'Balance' : 'Saldo', String(statistics.currency.totalCurrentBalance)],
+    [en ? 'Spent' : 'Wydane', String(statistics.currency.totalSpent)],
+    [en ? 'Median earned' : 'Mediana zdobytych', String(statistics.currency.medianEarned)],
+  ]);
+  const activityRow = kpiRow([
+    [en ? 'Badges earned' : 'Odznaki', String(statistics.badges.totalEarned)],
+    [en ? 'Shop purchases' : 'Zakupy', String(statistics.shop.totalPurchased)],
+    [en ? 'Completions' : 'Zaliczenia', String(statistics.activities.totalCompletions)],
+    [en ? 'Avg completion %' : 'Średni % zaliczeń', `${statistics.activities.averageCompletionRatePercent}%`],
+  ]);
+  const nodes: PdfNode[] = [
+    {
+      unbreakable: true,
+      stack: [
+        heading(en ? 'Group statistics' : 'Statystyki grupy'),
+        membersRow,
+        currencyRow,
+        activityRow,
+      ],
+    },
+  ];
+  if (statistics.badges.byTier.length > 0) {
+    nodes.push({
+      unbreakable: true,
+      stack: [
+        {
+          text: en ? 'Badges' : 'Odznaki',
+          bold: true,
+          margin: [0, 4, 0, 2],
+        },
+        dataTable(
+          en
+            ? ['Tier', 'Available', 'Earned']
+            : ['Poziom', 'Dostępne', 'Przyznane'],
+          statistics.badges.byTier.map((tier) => [
+            tier.tierName,
+            String(tier.availableCount),
+            String(tier.earnedCount),
+          ]),
+          ['*', 70, 70],
+          [1, 2],
+        ),
+      ],
+    });
+  }
+  if (statistics.badges.mostPopular.length > 0) {
+    nodes.push(dataTable(
+      en ? ['Popular badge', 'Earned', 'Share %'] : ['Popularna odznaka', 'Przyznane', 'Udział %'],
+      statistics.badges.mostPopular.map((badge) => [
+        badge.name ?? (en ? 'secret' : 'sekretna'),
+        String(badge.earnedCount),
+        String(badge.sharePercent),
+      ]),
+      ['*', 70, 70],
+      [1, 2],
+    ));
+  }
+  if (statistics.shop.mostPopularItems.length > 0) {
+    nodes.push(dataTable(
+      en ? ['Popular item', 'Purchases'] : ['Popularny przedmiot', 'Zakupy'],
+      statistics.shop.mostPopularItems.map((item) => [item.name, String(item.purchaseCount)]),
+      ['*', 80],
+      [1],
+    ));
+  }
+  if (statistics.activities.stageBreakdown.length > 0) {
+    nodes.push(dataTable(
+      en
+        ? ['Stage', 'Activities', 'Completions', '%']
+        : ['Etap', 'Aktywności', 'Zaliczenia', '%'],
+      statistics.activities.stageBreakdown.map((stage) => [
+        stage.name,
+        String(stage.activitiesCount),
+        String(stage.completionsCount),
+        String(stage.completionRatePercent),
+      ]),
+      ['*', 70, 80, 40],
+      [1, 2, 3],
+    ));
+  }
+  if (statistics.ranks.distribution.length > 0) {
+    nodes.push(dataTable(
+      en ? ['Rank', 'Students', 'Share %'] : ['Ranga', 'Uczestnicy', 'Udział %'],
+      statistics.ranks.distribution.map((rank) => [
+        rank.name,
+        String(rank.studentsCount),
+        String(rank.sharePercent),
+      ]),
+      ['*', 70, 70],
+      [1, 2],
+    ));
+  }
+  nodes.push(kpiRow([
+    [en ? 'Lives on' : 'Życia włączone', statistics.lives.enabled ? (en ? 'yes' : 'tak') : (en ? 'no' : 'nie')],
+    [en ? 'Average lives' : 'Średnie życia', String(statistics.lives.averageLives)],
+    [en ? 'Zero lives' : 'Zero żyć', String(statistics.lives.studentsWithZeroLives)],
+    [en ? 'Extra lives bought' : 'Kupione extrażycia', String(statistics.lives.extraLivesPurchased)],
+  ]));
+  return nodes;
 }
 
 function heading(text: string): PdfNode {
   return { text: pdfText(text), fontSize: 12, bold: true, margin: [0, 8, 0, 3] };
 }
 
+function headingWithFirst(text: string, first: PdfNode): PdfNode[] {
+  return [{
+    unbreakable: true,
+    stack: [heading(text), first],
+  }];
+}
+
 function kpiRow(items: ReadonlyArray<readonly [string, string]>): PdfNode {
   return {
-    columns: items.map(([label, value]) => ({
-      width: '*',
-      stack: [
-        { text: pdfText(label), fontSize: 7, color: '#445066' },
-        { text: pdfText(value), bold: true, fontSize: 11 },
-      ],
-    })),
-    columnGap: 8,
-    margin: [0, 0, 0, 6],
+    unbreakable: true,
+    stack: [
+      {
+        columns: items.map(([label, value]) => ({
+          width: '*',
+          stack: [
+            { text: pdfText(label), fontSize: 7, color: '#445066' },
+            { text: pdfText(value), bold: true, fontSize: 11 },
+          ],
+        })),
+        columnGap: 8,
+        margin: [0, 0, 0, 6],
+      },
+    ],
   };
+}
+
+function participantIdentityLine(
+  lang: ReportLang,
+  person: CompletionMatrixReport['scope']['participant'],
+): string {
+  if (person === undefined) {
+    return '';
+  }
+  const first = lang === ReportLang.En ? 'First name' : 'Imię';
+  const last = lang === ReportLang.En ? 'Last name' : 'Nazwisko';
+  const nick = lang === ReportLang.En ? 'Nickname' : 'Pseudonim';
+  const parts = [
+    `${first}: ${person.name}`,
+    `${last}: ${person.surname}`,
+  ];
+  if (person.nickname.length > 0) {
+    parts.push(`${nick}: ${person.nickname}`);
+  }
+  return parts.join(' · ');
 }
 
 function dataTable(
@@ -628,14 +812,6 @@ function rankRows(lang: ReportLang, students: readonly GroupReportStudent[]): st
     return [[lang === ReportLang.En ? 'none' : 'brak', '', '0']];
   }
   return [...buckets.values()].map((bucket) => [bucket.name, bucket.points, String(bucket.count)]);
-}
-
-function personLabel(student: GroupReportStudent): string {
-  const name = `${student.surname} ${student.name}`.trim();
-  if (student.nickname.length === 0) {
-    return name;
-  }
-  return `${name} @${student.nickname}`;
 }
 
 function shopNotes(lang: ReportLang, listed: boolean, extraLife: boolean): string {

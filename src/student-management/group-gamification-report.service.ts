@@ -5,20 +5,34 @@ import { DataSource } from 'typeorm';
 import { parseBacklogPayload } from '../backlog/backlog-payload';
 import {
   GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE,
-  GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE,
-  GROUP_GAMIFICATION_CSV_BADGES,
-  GROUP_GAMIFICATION_CSV_LEADING_HEADERS,
+  GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE_BY_LANG,
+  GROUP_GAMIFICATION_CSV_ACTIVITIES_TOTAL_BY_LANG,
+  GROUP_GAMIFICATION_CSV_BADGES_BY_LANG,
+  GROUP_GAMIFICATION_CSV_ITEMS_OWNED_BY_LANG,
+  GROUP_GAMIFICATION_CSV_ITEMS_PURCHASED_BY_LANG,
+  GROUP_GAMIFICATION_CSV_ITEMS_USED_BY_LANG,
+  GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG,
+  GROUP_GAMIFICATION_CSV_LIVES_BY_LANG,
+  GROUP_GAMIFICATION_CSV_PERCENT_BY_LANG,
   GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR,
   GROUP_REPORT_BADGE_SEPARATOR,
   GROUP_REPORT_DEFAULT_STARTING_LIVES,
   GROUP_REPORT_PURCHASED_COLUMN_SUFFIX,
+  GROUP_REPORT_PURCHASED_COLUMN_SUFFIX_BY_LANG,
   GROUP_REPORT_USED_COLUMN_SUFFIX,
-  GROUP_SHOP_CSV_HEADERS,
-  GROUP_SHOP_PURCHASE_CSV_HEADERS,
+  GROUP_REPORT_USED_COLUMN_SUFFIX_BY_LANG,
+  GROUP_SHOP_CSV_HEADERS_BY_LANG,
+  GROUP_SHOP_PURCHASE_CSV_HEADERS_BY_LANG,
+  REPORT_CSV_NO_BY_LANG,
+  REPORT_CSV_NONE_BY_LANG,
+  REPORT_CSV_YES_BY_LANG,
 } from '../constants/group-report-constants';
 import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { serializeCsv } from './csv.util';
+import { completionPercent } from './reports/report-pdf.filters';
+import { formatReportTimestamp } from './reports/report-pdf.text';
+import { ReportLang } from './reports/report-format';
 import type {
   GroupGamificationReport,
   GroupReportActivityColumn,
@@ -102,6 +116,7 @@ interface BacklogRow {
   value: string | null;
   studentName?: string | null;
   studentSurname?: string | null;
+  studentNickname?: string | null;
 }
 
 interface CatalogItemRow {
@@ -130,6 +145,9 @@ interface ParsedShopEvent {
   price: number;
   delta: number | null;
   student: string;
+  studentName: string;
+  studentSurname: string;
+  studentNickname: string;
 }
 
 interface GamificationRows {
@@ -168,23 +186,39 @@ export class GroupGamificationReportService {
     return this.assembleGamificationReport(rows);
   }
 
-  /** Renders the wide one-row-per-student gamification CSV. */
-  renderGamificationCsv(report: GroupGamificationReport): string {
+  /** Renders the wide one-row-per-student gamification CSV. Headers follow `lang`. */
+  renderGamificationCsv(
+    report: GroupGamificationReport,
+    lang: ReportLang = ReportLang.En,
+  ): string {
+    const csvLang = lang === ReportLang.Pl ? 'pl' : 'en';
     const activityHeaders = uniqueLabels(report.activities.map((activity) => ({
       id: activity.id,
       name: `${activity.stageName}${GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR}${activity.name}`,
     })));
     const productHeaders = uniqueLabels(collectProductColumns(report));
+    const purchasedSuffix = csvLang === 'pl'
+      ? GROUP_REPORT_PURCHASED_COLUMN_SUFFIX
+      : GROUP_REPORT_PURCHASED_COLUMN_SUFFIX_BY_LANG.en;
+    const usedSuffix = csvLang === 'pl'
+      ? GROUP_REPORT_USED_COLUMN_SUFFIX
+      : GROUP_REPORT_USED_COLUMN_SUFFIX_BY_LANG.en;
     const header = [
-      ...GROUP_GAMIFICATION_CSV_LEADING_HEADERS,
+      ...GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG[csvLang],
+      ...(report.group.livesEnabled ? [GROUP_GAMIFICATION_CSV_LIVES_BY_LANG[csvLang]] : []),
       ...report.activities.map((activity) => activityHeaders.get(activity.id) ?? activity.name),
-      GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE,
-      GROUP_GAMIFICATION_CSV_BADGES,
+      GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE_BY_LANG[csvLang],
+      GROUP_GAMIFICATION_CSV_ACTIVITIES_TOTAL_BY_LANG[csvLang],
+      GROUP_GAMIFICATION_CSV_PERCENT_BY_LANG[csvLang],
+      GROUP_GAMIFICATION_CSV_BADGES_BY_LANG[csvLang],
       ...productHeaders.values(),
-      ...[...productHeaders.values()].map((name) => `${name}${GROUP_REPORT_PURCHASED_COLUMN_SUFFIX}`),
-      ...[...productHeaders.values()].map((name) => `${name}${GROUP_REPORT_USED_COLUMN_SUFFIX}`),
+      ...[...productHeaders.values()].map((name) => `${name}${purchasedSuffix}`),
+      ...[...productHeaders.values()].map((name) => `${name}${usedSuffix}`),
+      GROUP_GAMIFICATION_CSV_ITEMS_OWNED_BY_LANG[csvLang],
+      GROUP_GAMIFICATION_CSV_ITEMS_PURCHASED_BY_LANG[csvLang],
+      GROUP_GAMIFICATION_CSV_ITEMS_USED_BY_LANG[csvLang],
     ];
-    const rows = report.students.map((student) => this.buildStudentCsvRow(student, report, productHeaders));
+    const rows = report.students.map((student) => this.buildStudentCsvRow(student, report, productHeaders, csvLang));
     return serializeCsv(header, rows);
   }
 
@@ -196,25 +230,25 @@ export class GroupGamificationReportService {
   }
 
   /** Renders the shop CSV. A purchase log replaces the item table when the report includes purchases. */
-  renderShopCsv(report: GroupShopReport): string {
+  renderShopCsv(report: GroupShopReport, lang: ReportLang = ReportLang.En): string {
+    const csvLang = lang === ReportLang.Pl ? 'pl' : 'en';
     if (report.purchases !== undefined) {
       const rows = report.purchases.map((entry) => [
-        entry.at,
-        entry.accountId === null ? '' : String(entry.accountId),
-        entry.student,
-        entry.itemId === null ? '' : String(entry.itemId),
+        formatCsvTimestamp(entry.at, lang),
+        entry.studentName ?? '',
+        entry.studentSurname ?? entry.student,
+        entry.studentNickname ?? '',
         entry.itemName,
         String(entry.price),
       ]);
-      return serializeCsv([...GROUP_SHOP_PURCHASE_CSV_HEADERS], rows);
+      return serializeCsv([...GROUP_SHOP_PURCHASE_CSV_HEADERS_BY_LANG[csvLang]], rows);
     }
     const rows = report.items.map((item) => [
-      item.itemId === null ? '' : String(item.itemId),
       item.name,
       item.categories.join(GROUP_REPORT_BADGE_SEPARATOR),
-      item.isExtraLife ? '1' : '0',
-      item.isPublished ? '1' : '0',
-      item.listed ? '1' : '0',
+      csvBoolean(item.isExtraLife, csvLang),
+      csvBoolean(item.isPublished, csvLang),
+      csvBoolean(item.listed, csvLang),
       item.basePrice === null ? '' : String(item.basePrice),
       item.minPrice === null ? '' : String(item.minPrice),
       item.stockQuantity === null ? '' : String(item.stockQuantity),
@@ -222,11 +256,10 @@ export class GroupGamificationReportService {
       String(item.purchasedCount),
       String(item.usedCount),
       String(item.ownedNow),
-      String(item.revenue),
       String(item.buyers),
-      item.lastPurchaseAt ?? '',
+      item.lastPurchaseAt === null ? '' : formatCsvTimestamp(item.lastPurchaseAt, lang),
     ]);
-    return serializeCsv([...GROUP_SHOP_CSV_HEADERS], rows);
+    return serializeCsv([...GROUP_SHOP_CSV_HEADERS_BY_LANG[csvLang]], rows);
   }
 
   private async authorize(req: Request, groupId: number): Promise<void> {
@@ -347,26 +380,41 @@ export class GroupGamificationReportService {
     student: GroupReportStudent,
     report: GroupGamificationReport,
     productHeaders: ReadonlyMap<number, string>,
+    csvLang: 'pl' | 'en',
   ): string[] {
     const completedByActivity = new Map(student.activities.items.map((item) => [item.activityId, item.status]));
     const ownedByItem = new Map(student.items.owned.map((item) => [item.itemId, item.quantity]));
     const purchasedByItem = countByItemId(student.items.purchased);
     const usedByItem = countByItemId(student.items.usedHistory);
     const productIds = [...productHeaders.keys()];
-    return [
-      `${student.surname} ${student.name}`.trim(),
+    const none = REPORT_CSV_NONE_BY_LANG[csvLang];
+    const badges = student.badges.map((badge) => badge.name).join(GROUP_REPORT_BADGE_SEPARATOR);
+    const ownedTotal = student.items.owned.reduce((total, item) => total + item.quantity, 0);
+    const cells = [
+      student.name,
+      student.surname,
       student.nickname,
-      student.rank?.name ?? '',
+      student.rank?.name ?? none,
       String(student.currency),
       String(student.totalEarned),
-      String(student.lives),
+    ];
+    if (report.group.livesEnabled) {
+      cells.push(String(student.lives));
+    }
+    cells.push(
       ...report.activities.map((activity) => completedByActivity.get(activity.id) === COMPLETED_STATUS ? '1' : '0'),
       String(student.activities.completed),
-      student.badges.map((badge) => badge.name).join(GROUP_REPORT_BADGE_SEPARATOR),
+      String(student.activities.total),
+      String(completionPercent(student.activities.completed, student.activities.total)),
+      badges.length === 0 ? none : badges,
       ...productIds.map((itemId) => String(ownedByItem.get(itemId) ?? 0)),
       ...productIds.map((itemId) => String(purchasedByItem.get(itemId) ?? 0)),
       ...productIds.map((itemId) => String(usedByItem.get(itemId) ?? 0)),
-    ];
+      String(ownedTotal),
+      String(student.items.purchasedCount),
+      String(student.items.usedCount),
+    );
+    return cells;
   }
 
   private async loadShopRows(groupId: number): Promise<{
@@ -502,7 +550,7 @@ GROUP BY ei.item_id`.trim();
 
 const SHOP_BACKLOG_SQL = `
 SELECT b.account_id AS "accountId", b.type, b.date, b.value,
-       u.name AS "studentName", u.surname AS "studentSurname"
+       u.name AS "studentName", u.surname AS "studentSurname", u.nickname AS "studentNickname"
 FROM analytics.backlog b
 LEFT JOIN auth.accounts a ON a.id = b.account_id
 LEFT JOIN auth.users u ON u.id = a.user_id
@@ -557,7 +605,10 @@ function indexCompletions(rows: readonly CompletionRow[]): Map<string, string> {
 
 function parseBacklogRow(row: BacklogRow): ParsedShopEvent {
   const payload = parseBacklogPayload(row.value);
-  const student = `${row.studentSurname ?? ''} ${row.studentName ?? ''}`.trim();
+  const studentName = row.studentName ?? '';
+  const studentSurname = row.studentSurname ?? '';
+  const studentNickname = row.studentNickname ?? '';
+  const student = `${studentSurname} ${studentName}`.trim();
   return {
     accountId: toNullableNumber(row.accountId),
     type: row.type ?? '',
@@ -567,6 +618,9 @@ function parseBacklogRow(row: BacklogRow): ParsedShopEvent {
     price: readPayloadNumber(payload.price) ?? readPayloadNumber(payload.basePrice) ?? 0,
     delta: readPayloadNumber(payload.delta),
     student,
+    studentName,
+    studentSurname,
+    studentNickname,
   };
 }
 
@@ -591,7 +645,21 @@ function toPurchaseLog(event: ParsedShopEvent): GroupShopPurchaseLogEntry {
     itemId: event.itemId,
     itemName: event.name,
     price: event.price,
+    studentName: event.studentName,
+    studentSurname: event.studentSurname,
+    studentNickname: event.studentNickname,
   };
+}
+
+function csvBoolean(value: boolean, lang: 'pl' | 'en'): string {
+  return value ? REPORT_CSV_YES_BY_LANG[lang] : REPORT_CSV_NO_BY_LANG[lang];
+}
+
+function formatCsvTimestamp(value: string, lang: ReportLang): string {
+  if (value.length === 0) {
+    return '';
+  }
+  return formatReportTimestamp(value, lang);
 }
 
 function sumLivesLost(events: readonly ParsedShopEvent[]): number {

@@ -4,6 +4,30 @@ Shared rules for the five group reports. Endpoint table, auth, and JSON examples
 
 The frontend download name (`src/utils/reportFilename.js` on `feature/reports-rework`) must use the same slug table, the same Warsaw date vectors, and the same type words as `buildReportFilename`. If a vector changes, update both tests.
 
+## Group report completeness
+
+The gamification report is the complete group report. Completions and every stage sit in `activities` plus `students[].activities.items`. Participant summaries are the per-student rank, balance, earned, activity counts (`percent` = completed/total), badges, and item counts already on `GroupReportStudent`.
+
+Download JSON (`download=1`), XML, PDF, and the CSV ZIP also include:
+
+- `shop` — the shop report with the purchase log (JSON/XML). PDF and the ZIP shop CSV keep the item table only.
+- `statistics` — the same payload as `GET /groups/:groupId/statistics`, without `cacheTtlSeconds` (that field is a live cache TTL, not a file property). Inline JSON without `download=1` does **not** gain these keys.
+
+## CSV ZIP
+
+`GET /groups/:groupId/reports/gamification?format=csv` returns `application/zip` named `raport-grupa-<slug>-<YYYY-MM-DD>.zip` / `report-group-<slug>-<YYYY-MM-DD>.zip`. Four UTF-8 BOM `;` CRLF files, headers in `lang`:
+
+| PL | EN |
+| --- | --- |
+| `uczestnicy.csv` | `participants.csv` |
+| `zaliczenia.csv` | `completions.csv` |
+| `sklep.csv` | `shop.csv` |
+| `statystyki.csv` | `statistics.csv` |
+
+`uczestnicy.csv` / `participants.csv` is one row per student. It starts with `Imię;Nazwisko;Pseudonim` / `First name;Last name;Nickname`, keeps the per-activity and per-product columns, and adds `Zaliczone;Razem;Procent` plus item totals. The `Życia` / `Lives` column is present only when lives are enabled. Missing rank and badges are `brak` / `none`. Completions, stage, and participant CSVs use the same three identity columns and follow `lang`. Shop item CSV drops internal ids and revenue, uses spaced headers, `Tak`/`Nie` / `Yes`/`No`, and a Warsaw timestamp. The purchase-log CSV (`detail=1`) is `Kiedy;Imię;Nazwisko;Pseudonim;Przedmiot;Cena` / `At;First name;Last name;Nickname;Item;Price`.
+
+`statystyki.csv` / `statistics.csv` is `Sekcja;Wskaźnik;Wartość` / `Section;Metric;Value`. It has no group-id row. `Wygenerowano` / `Generated at` uses `DD.MM.YYYY, HH:MM (UTC+1)` in winter and `(UTC+2)` in summer. Booleans are `Tak`/`Nie` / `Yes`/`No`.
+
 ## File names
 
 `<raport|report>-<type>-<group-slug>-<YYYY-MM-DD>.<ext>`
@@ -73,7 +97,7 @@ Own serializer, no XML library. Prolog `<?xml version="1.0" encoding="UTF-8"?>`,
 | date | the ISO string already in the JSON |
 | `undefined` key | omitted |
 
-Array item names are fixed (never taken from user data): `students/student`, `activities/activity`, `items/item`, `purchases/purchase`, `badges/badge`, `owned/item`, `purchased/event`, `usedHistory/event`, `categories/category`. An unmapped array key throws. Shop `totals.purchases` is a number, so it is `<purchases>1</purchases>`, not the purchase-log wrapper. Log rows are `<purchase>`.
+Array item names are fixed (never taken from user data): `students/student`, `activities/activity`, `items/item`, `purchases/purchase`, `badges/badge`, `owned/item`, `purchased/event`, `usedHistory/event`, `categories/category`, `byTier/badgeTier`, `mostPopular/popularBadge`, `mostPopularItems/popularItem`, `stageBreakdown/stage`, `distribution/rankShare`. An unmapped array key throws. Shop `totals.purchases` is a number, so it is `<purchases>1</purchases>`, not the purchase-log wrapper. Log rows are `<purchase>`.
 
 Escape `& < > " '`. Drop XML 1.0-illegal characters (`U+0000–U+0008`, `U+000B`, `U+000C`, `U+000E–U+001F`, lone surrogates, `U+FFFE`, `U+FFFF`). A real surrogate pair (emoji) is kept.
 
@@ -154,14 +178,14 @@ The second `purchases` element exists only when `detail=1` (the log array). With
 
 pdfmake `0.2.x` (`PdfPrinter`, CommonJS). `0.3` pulls fontkit 3, which is ESM and uses `import.meta`, so Jest cannot load it. Fonts are Roboto Regular and Bold under `assets/fonts/`, Apache-2.0 (`assets/fonts/LICENSE`). Italic styles point at those two files. Alpine has no system fonts; the service resolves `assets/fonts` from `src` (tests) and from `dist` (the image copies `assets/`).
 
-A4 landscape for gamification, shop, completions, and stage. A4 portrait for a participant. Margins about 12 mm. Base font 8 pt, tables 7.5 pt. Running header and footer: group · type · Warsaw date, and `Strona X / Y` or `Page X of Y`. Tables repeat their header, do not split a row, and use a hairline plus a zebra fill. Cells longer than 200 characters are cut with `…`. Emoji and other missing glyphs (including `currencyEmoji`) are removed; the currency line uses the currency name. A lives label that is only emoji falls back to `Życia` / `Lives`. The matrix mark is `X` for completed and `-` otherwise (the check-mark glyph did not survive text extraction).
+A4 landscape for gamification, shop, completions, and stage. A4 portrait for a participant. Margins about 12 mm. Base font 8 pt, tables 7.5 pt. Running header: group · type · Warsaw date. Page number `Strona X / Y` or `Page X of Y` is only in the footer. The title line is followed by `Wygenerowano: DD.MM.YYYY, HH:MM (UTC+1)` / `Generated: … (UTC+2)` using the Warsaw offset at that instant. Group, shop, and completions titles already include the group name, so that name is not repeated. Stage and participant PDFs still print the group name under the title. Unfiltered PDFs print neither `Filtry` nor `Pokazano`. KPI rows are unbreakable. Participant tables split `Imię`, `Nazwisko`, `Pseudonim`. Tables repeat their header, do not split a row, and use a hairline plus a zebra fill. Cells longer than 200 characters are cut with `…`. Emoji and other missing glyphs (including `currencyEmoji`) are removed; the currency line uses the currency name. A lives label that is only emoji falls back to `Życia` / `Lives`. The matrix mark is `X` for completed and `-` otherwise (the check-mark glyph did not survive text extraction).
 
 | Report | Contents |
 | --- | --- |
-| Gamification | Title `Raport grupy` / `Group report`, filters line, KPIs, rank distribution, participants, activities by stage, matrix in blocks of at most 14 columns with an A1…An legend, then shop totals and the item table (no purchase log). |
-| Shop | Totals, item table (unlisted and extra-life notes), purchase log when `detail=1`. |
-| Completions / stage | Filters line for the whole model, completion % per activity, then the same matrix. |
-| Participant | Name and nickname. **Podsumowanie / Summary** with labeled Rank, Balance, Earned, Activities `x/y (%)`, Badges, and Items (owned/purchased/used). Empty activities still print `Brak aktywności.` / `No activities.` Completion dates are not queried. |
+| Gamification | Title `Raport grupy` / `Group report`, optional filters line, KPIs, rank distribution, participants (`Imię` / `Nazwisko` / `Pseudonim`, items legend), activities by stage, matrix in blocks of at most 14 columns with an A1…An legend, then shop totals and the item table (no purchase log, no revenue column), then **Statystyki grupy / Group statistics** (members, currency, badges with an `Odznaki` / `Badges` subheading, shop, stages, ranks, lives). Average completion includes `%`. |
+| Shop | Totals, item table (unlisted and extra-life notes, no revenue column), purchase log when `detail=1` with separate name columns. |
+| Completions / stage | Completion % per activity, then the same matrix with the three identity columns. |
+| Participant | `Imię: … · Nazwisko: … · Pseudonim: …`. **Podsumowanie / Summary** with labeled Rank, Balance, Earned, Activities `x/y (%)`, Badges, and Items (owned/purchased/used). Empty activities still print `Brak aktywności.` / `No activities.` Completion dates are not queried. |
 
 The student cap is 2000 on the assembled model, before PDF filters. A larger group returns `413`. Shop reports have no student list and are not capped that way.
 
