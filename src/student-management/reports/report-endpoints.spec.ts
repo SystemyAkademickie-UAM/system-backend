@@ -3,6 +3,8 @@ import { buildContentDisposition } from '../../common/content-disposition.util';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request, Response } from 'express';
 
+import { ZipStore } from '../../common/zip-store.util';
+import { GroupStatisticsService } from '../../groups/statistics/group-statistics.service';
 import { GroupGamificationReportService } from '../group-gamification-report.service';
 import { ShopReportDetailFlag } from '../group-report-format';
 import { ShopStudentService } from '../../gamification/shop-student-service';
@@ -97,6 +99,60 @@ describe('StudentManagementController report formats', () => {
       itemsNeverBought: 0,
     },
   };
+  const statisticsBody = {
+    groupId: 100007,
+    generatedAt: GENERATED_AT,
+    cacheTtlSeconds: 60,
+    currencyMeta: { name: null, emoji: null },
+    members: { enrolledStudents: 0, activeLast7Days: 0, activeLast30Days: 0, postsPublished: 0 },
+    currency: {
+      totalEarned: 0,
+      totalCurrentBalance: 0,
+      totalSpent: 0,
+      averageEarned: 0,
+      averageBalance: 0,
+      medianEarned: 0,
+      maxCurrentBalance: 0,
+      maxTotalEarned: 0,
+    },
+    badges: {
+      totalAvailable: 0,
+      totalEarned: 0,
+      uniqueBadgesEarned: 0,
+      studentsWithBadge: 0,
+      averagePerStudent: 0,
+      maxEarnedBySingleStudent: 0,
+      byTier: [],
+      mostPopular: [],
+    },
+    shop: {
+      publishedItems: 0,
+      totalPurchased: 0,
+      totalUsed: 0,
+      currentlyHeldInInventories: 0,
+      totalCurrencySpent: 0,
+      mostPopularItems: [],
+    },
+    activities: {
+      totalStages: 0,
+      totalActivities: 0,
+      totalCompletions: 0,
+      averageCompletionRatePercent: 0,
+      maxCompletedBySingleStudent: 0,
+      stageBreakdown: [],
+    },
+    ranks: { totalRanks: 0, assignedStudents: 0, distribution: [] },
+    lives: {
+      enabled: false,
+      label: null,
+      maxLives: null,
+      startingLives: null,
+      averageLives: 0,
+      studentsWithFullLives: 0,
+      studentsWithZeroLives: 0,
+      extraLivesPurchased: 0,
+    },
+  };
 
   beforeEach(async () => {
     reports = {
@@ -120,6 +176,10 @@ describe('StudentManagementController report formats', () => {
         { provide: ReportsService, useValue: reports },
         { provide: GroupGamificationReportService, useValue: gamification },
         ReportPdfService,
+        {
+          provide: GroupStatisticsService,
+          useValue: { getComputedGroupStatistics: jest.fn().mockResolvedValue(statisticsBody) },
+        },
         { provide: ShopStudentService, useValue: {} },
       ],
     }).compile();
@@ -174,14 +234,31 @@ describe('StudentManagementController report formats', () => {
     async (type) => {
       const csvResponse = response();
       const csv = await call(type, ReportFormat.Csv, csvResponse);
-      expect(typeof csv).toBe('string');
-      expect(csvResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+      if (type === 'gamification') {
+        expect(csv).toBeInstanceOf(StreamableFile);
+        expect(csvResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'application/zip');
+        expect(csvResponse.setHeader).toHaveBeenCalledWith(
+          'Content-Disposition',
+          buildContentDisposition(`${FILE_BASE[type]}.zip`),
+        );
+        const zipBytes = await readFile(csv as StreamableFile);
+        expect(ZipStore.listNames(zipBytes)).toEqual([
+          'uczestnicy.csv',
+          'zaliczenia.csv',
+          'uczestnicy-podsumowanie.csv',
+          'sklep.csv',
+          'statystyki.csv',
+        ]);
+      } else {
+        expect(typeof csv).toBe('string');
+        expect(csvResponse.setHeader).toHaveBeenCalledWith('Content-Type', 'text/csv; charset=utf-8');
+        expect(csvResponse.setHeader).toHaveBeenCalledWith(
+          'Content-Disposition',
+          buildContentDisposition(`${FILE_BASE[type]}.csv`),
+        );
+      }
       expect(csvResponse.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
       expect(csvResponse.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
-      expect(csvResponse.setHeader).toHaveBeenCalledWith(
-        'Content-Disposition',
-        buildContentDisposition(`${FILE_BASE[type]}.csv`),
-      );
 
       const jsonResponse = response();
       const json = await call(type, ReportFormat.Json, jsonResponse);
@@ -193,7 +270,17 @@ describe('StudentManagementController report formats', () => {
 
       const downloadResponse = response();
       const downloaded = await call(type, ReportFormat.Json, downloadResponse, ReportDownloadFlag.On);
-      expect(downloaded).toBe(JSON.stringify(json, null, 2));
+      if (type === 'gamification') {
+        const parsed = JSON.parse(String(downloaded)) as Record<string, unknown>;
+        expect(parsed).toEqual(expect.objectContaining({
+          generatedAt: GENERATED_AT,
+          shop: shopModel,
+        }));
+        expect(parsed.statistics).toEqual(expect.objectContaining({ groupId: 100007 }));
+        expect(parsed.statistics).not.toHaveProperty('cacheTtlSeconds');
+      } else {
+        expect(downloaded).toBe(JSON.stringify(json, null, 2));
+      }
       expect(downloadResponse.setHeader).toHaveBeenCalledWith(
         'Content-Type',
         'application/json; charset=utf-8',
@@ -239,9 +326,10 @@ describe('StudentManagementController report formats', () => {
       undefined,
       'not-a-rank',
     );
-    expect(typeof csv).toBe('string');
-    expect(gamification.getGroupShopReport).not.toHaveBeenCalled();
+    expect(csv).toBeInstanceOf(StreamableFile);
+    expect(gamification.getGroupShopReport).toHaveBeenCalledWith(request, 7, false);
 
+    gamification.getGroupShopReport.mockClear();
     await expect(controller.getGamificationReport(
       100007,
       ReportFormat.Pdf,

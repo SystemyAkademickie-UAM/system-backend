@@ -1,0 +1,240 @@
+import { ZipStore } from '../../common/zip-store.util';
+import { CSV_BOM, CSV_SEPARATOR } from '../csv.util';
+import type {
+  GroupGamificationReport,
+  GroupShopReport,
+} from '../group-gamification-report.types';
+import { GroupGamificationReportService } from '../group-gamification-report.service';
+import { buildGamificationCsvZip } from './gamification-csv-zip';
+import type { GroupReportStatistics } from './group-report-statistics';
+import { ReportLang } from './report-format';
+
+const GENERATED_AT = '2026-12-14T12:00:00.000Z';
+
+function statisticsFixture(): GroupReportStatistics {
+  return {
+    groupId: 100007,
+    generatedAt: GENERATED_AT,
+    currencyMeta: { name: 'XP', emoji: null },
+    members: { enrolledStudents: 2, activeLast7Days: 1, activeLast30Days: 2, postsPublished: 0 },
+    currency: {
+      totalEarned: 40,
+      totalCurrentBalance: 20,
+      totalSpent: 12,
+      averageEarned: 20,
+      averageBalance: 10,
+      medianEarned: 20,
+      maxCurrentBalance: 20,
+      maxTotalEarned: 40,
+    },
+    badges: {
+      totalAvailable: 1,
+      totalEarned: 1,
+      uniqueBadgesEarned: 1,
+      studentsWithBadge: 1,
+      averagePerStudent: 0.5,
+      maxEarnedBySingleStudent: 1,
+      byTier: [{
+        tierId: 1,
+        tierName: 'Zwykłe',
+        defaultKey: 'common',
+        color: null,
+        availableCount: 1,
+        earnedCount: 1,
+      }],
+      mostPopular: [{
+        badgeId: 9,
+        name: 'Star',
+        isSecret: false,
+        earnedCount: 1,
+        sharePercent: 50,
+      }],
+    },
+    shop: {
+      publishedItems: 1,
+      totalPurchased: 1,
+      totalUsed: 0,
+      currentlyHeldInInventories: 1,
+      totalCurrencySpent: 12,
+      mostPopularItems: [{ itemId: 4, name: 'Potion', isExtraLife: false, purchaseCount: 1 }],
+    },
+    activities: {
+      totalStages: 1,
+      totalActivities: 1,
+      totalCompletions: 1,
+      averageCompletionRatePercent: 50,
+      maxCompletedBySingleStudent: 1,
+      stageBreakdown: [{
+        stageId: 1,
+        name: 'Quest',
+        activitiesCount: 1,
+        completionsCount: 1,
+        completionRatePercent: 50,
+      }],
+    },
+    ranks: {
+      totalRanks: 1,
+      assignedStudents: 1,
+      distribution: [{
+        rankId: 3,
+        name: 'Adventurer',
+        requiredPoints: 10,
+        studentsCount: 1,
+        sharePercent: 50,
+      }],
+    },
+    lives: {
+      enabled: true,
+      label: 'Hearts',
+      maxLives: 3,
+      startingLives: 3,
+      averageLives: 2,
+      studentsWithFullLives: 0,
+      studentsWithZeroLives: 0,
+      extraLivesPurchased: 0,
+    },
+  };
+}
+
+function reportFixture(): GroupGamificationReport {
+  return {
+    generatedAt: GENERATED_AT,
+    group: {
+      id: 100007,
+      name: 'Quest Group',
+      currency: 'XP',
+      currencyEmoji: 'star',
+      livesEnabled: true,
+      livesLabel: 'Hearts',
+    },
+    activities: [{
+      id: 1,
+      stageId: 1,
+      stageName: 'Quest',
+      name: 'Walk',
+      reward: 5,
+      isVisible: true,
+    }],
+    students: [{
+      accountId: 11,
+      name: 'Jan',
+      surname: 'Kowalski',
+      nickname: 'J',
+      email: 'jan@example.test',
+      rank: { id: 3, name: 'Adventurer', requiredPoints: 10 },
+      autoRank: true,
+      currency: 20,
+      totalEarned: 40,
+      lives: 2,
+      livesLost: 1,
+      activities: {
+        completed: 1,
+        total: 1,
+        items: [{ activityId: 1, status: 'completed', completedAt: GENERATED_AT, reward: 5 }],
+      },
+      badges: [{ id: 9, name: 'Star', rarity: 'rare', isSecret: false }],
+      items: {
+        owned: [{ itemId: 4, name: 'Potion', quantity: 2 }],
+        purchased: [{ itemId: 4, name: 'Potion', price: 12, at: GENERATED_AT }],
+        usedHistory: [],
+        purchasedCount: 1,
+        usedCount: 0,
+      },
+    }],
+  };
+}
+
+function shopFixture(): GroupShopReport {
+  return {
+    generatedAt: GENERATED_AT,
+    group: { id: 100007, name: 'Quest Group', shopOpen: true },
+    items: [{
+      itemId: 4,
+      name: 'Potion',
+      categories: ['Boosts'],
+      isExtraLife: false,
+      isPublished: true,
+      listed: true,
+      basePrice: 10,
+      minPrice: 2,
+      stockQuantity: 5,
+      perStudentLimit: 1,
+      purchasedCount: 1,
+      usedCount: 0,
+      ownedNow: 2,
+      revenue: 12,
+      buyers: 1,
+      lastPurchaseAt: GENERATED_AT,
+    }],
+    totals: {
+      purchases: 1,
+      uses: 0,
+      revenue: 12,
+      distinctBuyers: 1,
+      itemsListed: 1,
+      itemsNeverBought: 0,
+    },
+  };
+}
+
+function buildZip(lang: ReportLang): Buffer {
+  const service = Object.create(GroupGamificationReportService.prototype) as GroupGamificationReportService;
+  return buildGamificationCsvZip({
+    report: reportFixture(),
+    shop: shopFixture(),
+    statistics: statisticsFixture(),
+    lang,
+    renderParticipantsCsv: (report, csvLang) => service.renderGamificationCsv(report, csvLang),
+    renderShopItemsCsv: (shop, csvLang) => service.renderShopCsv(shop, csvLang),
+  });
+}
+
+function assertCsvEntry(zip: Buffer, name: string, expectedHeaderStart: string): void {
+  const data = ZipStore.readEntry(zip, name);
+  expect(data).not.toBeNull();
+  const text = data!.toString('utf8');
+  expect(text.startsWith(CSV_BOM)).toBe(true);
+  expect(text).toContain(CSV_SEPARATOR);
+  expect(text.replace(CSV_BOM, '').split('\r\n')[0]).toContain(expectedHeaderStart);
+}
+
+describe('buildGamificationCsvZip', () => {
+  it('packs five Polish CSV files with BOM and semicolons', () => {
+    const zip = buildZip(ReportLang.Pl);
+    expect(ZipStore.listNames(zip)).toEqual([
+      'uczestnicy.csv',
+      'zaliczenia.csv',
+      'uczestnicy-podsumowanie.csv',
+      'sklep.csv',
+      'statystyki.csv',
+    ]);
+    assertCsvEntry(zip, 'uczestnicy.csv', 'Uczestnik');
+    assertCsvEntry(zip, 'zaliczenia.csv', 'Uczestnik');
+    assertCsvEntry(zip, 'uczestnicy-podsumowanie.csv', 'Uczestnik');
+    assertCsvEntry(zip, 'sklep.csv', 'IdPrzedmiotu');
+    assertCsvEntry(zip, 'statystyki.csv', 'Sekcja');
+    const stats = ZipStore.readEntry(zip, 'statystyki.csv')!.toString('utf8');
+    expect(stats).toContain('Uczestnicy');
+    expect(stats).toContain('Odznaki');
+  });
+
+  it('packs five English CSV files with English headers', () => {
+    const zip = buildZip(ReportLang.En);
+    expect(ZipStore.listNames(zip)).toEqual([
+      'participants.csv',
+      'completions.csv',
+      'participants-summary.csv',
+      'shop.csv',
+      'statistics.csv',
+    ]);
+    assertCsvEntry(zip, 'participants.csv', 'Student');
+    assertCsvEntry(zip, 'completions.csv', 'Student');
+    assertCsvEntry(zip, 'participants-summary.csv', 'Student');
+    assertCsvEntry(zip, 'shop.csv', 'ItemId');
+    assertCsvEntry(zip, 'statistics.csv', 'Section');
+    const participants = ZipStore.readEntry(zip, 'participants.csv')!.toString('utf8');
+    expect(participants).toContain('(purchased)');
+    expect(participants).toContain('(used)');
+    expect(participants).not.toContain('(kupione)');
+  });
+});

@@ -1,3 +1,5 @@
+import type { GroupReportStatistics } from './reports/group-report-statistics';
+
 /** Completion state of one activity for one student. */
 export type GroupReportActivityStatus = 'completed' | 'not_completed';
 
@@ -140,4 +142,14 @@ export interface GroupShopReport {
     readonly itemsNeverBought: number;
   };
   readonly purchases?: readonly GroupShopPurchaseLogEntry[];
+}
+
+/**
+ * Download JSON/XML of the group report.
+ * Inline GET without `download=1` stays {@link GroupGamificationReport}.
+ * Participant percent is `activities.completed / activities.total` and is not duplicated here.
+ */
+export interface GroupGamificationDownloadReport extends GroupGamificationReport {
+  readonly shop: GroupShopReport;
+  readonly statistics: GroupReportStatistics;
 }

@@ -78,6 +78,80 @@ describe('ReportPdfService', () => {
     expect(flat).not.toContain('undefined');
     expect(flat.includes(LONG_NAME)).toBe(false);
     expect(flat).toContain('…');
+    expect(flat).not.toContain('Statystyki grupy');
+  });
+
+  it('draws group statistics in Polish and English', async () => {
+    const stats = {
+      groupId: 100007,
+      generatedAt: GENERATED_AT,
+      currencyMeta: { name: 'Marchewki', emoji: null },
+      members: { enrolledStudents: 2, activeLast7Days: 1, activeLast30Days: 2, postsPublished: 0 },
+      currency: {
+        totalEarned: 9,
+        totalCurrentBalance: 3,
+        totalSpent: 0,
+        averageEarned: 4.5,
+        averageBalance: 1.5,
+        medianEarned: 4.5,
+        maxCurrentBalance: 3,
+        maxTotalEarned: 9,
+      },
+      badges: {
+        totalAvailable: 1,
+        totalEarned: 1,
+        uniqueBadgesEarned: 1,
+        studentsWithBadge: 1,
+        averagePerStudent: 0.5,
+        maxEarnedBySingleStudent: 1,
+        byTier: [],
+        mostPopular: [],
+      },
+      shop: {
+        publishedItems: 1,
+        totalPurchased: 1,
+        totalUsed: 0,
+        currentlyHeldInInventories: 1,
+        totalCurrencySpent: 12,
+        mostPopularItems: [],
+      },
+      activities: {
+        totalStages: 1,
+        totalActivities: 15,
+        totalCompletions: 1,
+        averageCompletionRatePercent: 3.3,
+        maxCompletedBySingleStudent: 1,
+        stageBreakdown: [],
+      },
+      ranks: { totalRanks: 0, assignedStudents: 1, distribution: [] },
+      lives: {
+        enabled: true,
+        label: 'Hearts',
+        maxLives: 3,
+        startingLives: 3,
+        averageLives: 2,
+        studentsWithFullLives: 0,
+        studentsWithZeroLives: 0,
+        extraLivesPurchased: 0,
+      },
+    };
+    const polish = await service.render({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: richReport(),
+      shop: shopReport(),
+      statistics: stats,
+    });
+    const polishText = (await extract(polish)).text.replace(/\s+/g, ' ');
+    expect(polishText).toContain('Statystyki grupy');
+    const english = await service.render({
+      type: 'gamification',
+      lang: ReportLang.En,
+      model: emptyReport(GENERATED_AT),
+      statistics: stats,
+    });
+    const englishText = (await extract(english)).text.replace(/\s+/g, ' ');
+    expect(englishText).toContain('Group statistics');
   });
 
   it('repeats the participant header on the next page', async () => {

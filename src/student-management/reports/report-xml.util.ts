@@ -30,6 +30,11 @@ export const XML_ARRAY_ITEM_ELEMENT: Readonly<Record<string, string>> = {
   purchased: 'event',
   usedHistory: 'event',
   categories: 'category',
+  byTier: 'badgeTier',
+  mostPopular: 'popularBadge',
+  mostPopularItems: 'popularItem',
+  stageBreakdown: 'stage',
+  distribution: 'rankShare',
 };
 
 const XML_INDENT_UNIT = ' '.repeat(REPORT_PRETTY_INDENT_SPACES);

@@ -4,6 +4,29 @@ Shared rules for the five group reports. Endpoint table, auth, and JSON examples
 
 The frontend download name (`src/utils/reportFilename.js` on `feature/reports-rework`) must use the same slug table, the same Warsaw date vectors, and the same type words as `buildReportFilename`. If a vector changes, update both tests.
 
+## Group report completeness
+
+The gamification report is the complete group report. Completions and every stage sit in `activities` plus `students[].activities.items`. Participant summaries are the per-student rank, balance, earned, activity counts (`percent` = completed/total), badges, and item counts already on `GroupReportStudent`.
+
+Download JSON (`download=1`), XML, PDF, and the CSV ZIP also include:
+
+- `shop` — the shop report with the purchase log (JSON/XML). PDF and the ZIP shop CSV keep the item table only.
+- `statistics` — the same payload as `GET /groups/:groupId/statistics`, without `cacheTtlSeconds` (that field is a live cache TTL, not a file property). Inline JSON without `download=1` does **not** gain these keys.
+
+## CSV ZIP
+
+`GET /groups/:groupId/reports/gamification?format=csv` returns `application/zip` named `raport-grupa-<slug>-<YYYY-MM-DD>.zip` / `report-group-<slug>-<YYYY-MM-DD>.zip`. Five UTF-8 BOM `;` CRLF files, headers in `lang`:
+
+| PL | EN |
+| --- | --- |
+| `uczestnicy.csv` | `participants.csv` |
+| `zaliczenia.csv` | `completions.csv` |
+| `uczestnicy-podsumowanie.csv` | `participants-summary.csv` |
+| `sklep.csv` | `shop.csv` |
+| `statystyki.csv` | `statistics.csv` |
+
+`statystyki.csv` / `statistics.csv` is `Sekcja;Wskaźnik;Wartość` / `Section;Metric;Value`. Other report types still return a single `text/csv` with the historical English headers.
+
 ## File names
 
 `<raport|report>-<type>-<group-slug>-<YYYY-MM-DD>.<ext>`
@@ -73,7 +96,7 @@ Own serializer, no XML library. Prolog `<?xml version="1.0" encoding="UTF-8"?>`,
 | date | the ISO string already in the JSON |
 | `undefined` key | omitted |
 
-Array item names are fixed (never taken from user data): `students/student`, `activities/activity`, `items/item`, `purchases/purchase`, `badges/badge`, `owned/item`, `purchased/event`, `usedHistory/event`, `categories/category`. An unmapped array key throws. Shop `totals.purchases` is a number, so it is `<purchases>1</purchases>`, not the purchase-log wrapper. Log rows are `<purchase>`.
+Array item names are fixed (never taken from user data): `students/student`, `activities/activity`, `items/item`, `purchases/purchase`, `badges/badge`, `owned/item`, `purchased/event`, `usedHistory/event`, `categories/category`, `byTier/badgeTier`, `mostPopular/popularBadge`, `mostPopularItems/popularItem`, `stageBreakdown/stage`, `distribution/rankShare`. An unmapped array key throws. Shop `totals.purchases` is a number, so it is `<purchases>1</purchases>`, not the purchase-log wrapper. Log rows are `<purchase>`.
 
 Escape `& < > " '`. Drop XML 1.0-illegal characters (`U+0000–U+0008`, `U+000B`, `U+000C`, `U+000E–U+001F`, lone surrogates, `U+FFFE`, `U+FFFF`). A real surrogate pair (emoji) is kept.
 
@@ -158,7 +181,7 @@ A4 landscape for gamification, shop, completions, and stage. A4 portrait for a p
 
 | Report | Contents |
 | --- | --- |
-| Gamification | Title `Raport grupy` / `Group report`, filters line, KPIs, rank distribution, participants, activities by stage, matrix in blocks of at most 14 columns with an A1…An legend, then shop totals and the item table (no purchase log). |
+| Gamification | Title `Raport grupy` / `Group report`, filters line, KPIs, rank distribution, participants, activities by stage, matrix in blocks of at most 14 columns with an A1…An legend, then shop totals and the item table (no purchase log), then **Statystyki grupy / Group statistics** (members, currency, badges, shop, stages, ranks, lives). |
 | Shop | Totals, item table (unlisted and extra-life notes), purchase log when `detail=1`. |
 | Completions / stage | Filters line for the whole model, completion % per activity, then the same matrix. |
 | Participant | Name and nickname. **Podsumowanie / Summary** with labeled Rank, Balance, Earned, Activities `x/y (%)`, Badges, and Items (owned/purchased/used). Empty activities still print `Brak aktywności.` / `No activities.` Completion dates are not queried. |

@@ -6,6 +6,7 @@ import { DataSource } from 'typeorm';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { GroupGamificationReportService } from './group-gamification-report.service';
 import { GroupReportFormat } from './group-report-format';
+import { ReportLang } from './reports/report-format';
 
 const GROUP_ID = 7;
 const PUBLIC_GROUP_ID = 100007;
@@ -292,13 +293,29 @@ describe('GroupGamificationReportService', () => {
       'Badges',
       'Extra Life',
       'Potion',
-      'Extra Life (kupione)',
-      'Potion (kupione)',
-      'Extra Life (użyte)',
-      'Potion (użyte)',
+      'Extra Life (purchased)',
+      'Potion (purchased)',
+      'Extra Life (used)',
+      'Potion (used)',
     ]);
     expect(csv).toContain('Kowalski Jan;J;Adventurer;20;40;2;1;0;0;1;Secret Star;0;2;1;1;0;1');
     expect(csv).toContain('"Nowak An;na";\'=cmd;;0;0;4;0;0;0;0;;0;0;0;0;0;0');
+  });
+
+  it('translates gamification CSV headers for Polish', async () => {
+    const report = await service.getGroupGamificationReport(request, GROUP_ID);
+    const csv = service.renderGamificationCsv(report, ReportLang.Pl);
+    const header = csv.split('\r\n')[0]?.replace(/^\uFEFF/, '') ?? '';
+    expect(header.split(';').slice(0, 6)).toEqual([
+      'Uczestnik',
+      'Pseudonim',
+      'Ranga',
+      'Waluta',
+      'Łącznie zdobyte',
+      'Życia',
+    ]);
+    expect(header).toContain('(kupione)');
+    expect(header).toContain('(użyte)');
   });
 
   it('totals shop revenue and keeps an unlisted backlog item', async () => {

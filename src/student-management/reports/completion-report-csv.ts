@@ -1,5 +1,6 @@
 import {
   COMPLETION_MATRIX_CSV_STUDENT_HEADER,
+  COMPLETION_MATRIX_CSV_STUDENT_HEADER_BY_LANG,
   GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR,
   PARTICIPANT_CSV_HEADERS,
   PARTICIPANT_CSV_SECRET_BADGE_SUFFIX,
@@ -22,6 +23,7 @@ import {
   emptyParticipantSummary,
   formatParticipantActivityCounts,
 } from './participant-report-summary';
+import { ReportLang } from './report-format';
 import { REPORT_TYPE_PARTICIPANT } from './report-types';
 
 /**
@@ -29,16 +31,22 @@ import { REPORT_TYPE_PARTICIPANT } from './report-types';
  * Group and stage reports keep the historical student × activity matrix.
  * The participant report prepends a labeled summary, then one row per activity.
  */
-export function renderCompletionsCsv(report: CompletionMatrixReport): string {
+export function renderCompletionsCsv(
+  report: CompletionMatrixReport,
+  lang: ReportLang = ReportLang.En,
+): string {
   if (report.scope.type === REPORT_TYPE_PARTICIPANT) {
     return renderParticipantCsv(report);
   }
-  return renderMatrixCsv(report);
+  return renderMatrixCsv(report, lang);
 }
 
-function renderMatrixCsv(report: CompletionMatrixReport): string {
+function renderMatrixCsv(report: CompletionMatrixReport, lang: ReportLang): string {
+  const studentHeader = lang === ReportLang.Pl
+    ? COMPLETION_MATRIX_CSV_STUDENT_HEADER_BY_LANG.pl
+    : COMPLETION_MATRIX_CSV_STUDENT_HEADER;
   const header = [
-    COMPLETION_MATRIX_CSV_STUDENT_HEADER,
+    studentHeader,
     ...report.activities.map(
       (activity) => `${activity.stageName}${GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR}${activity.name}`,
     ),
