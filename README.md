@@ -63,7 +63,7 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `GET /api/groups/:groupId/reports/group` — owner lecturer, administrator, or super: completions matrix (default CSV). `format=csv|json|xml|pdf`, `lang=pl|en`. See [docs/api.md](./docs/api.md) and [docs/reports.md](./docs/reports.md)
 - `GET /api/groups/:groupId/reports/stage/:stageId` — same auth: one stage of that matrix (default CSV)
 - `GET /api/groups/:groupId/reports/student/:accountId` — same auth: one participant (default CSV)
-- `GET /api/groups/:groupId/reports/gamification` — same auth: whole-group report (default JSON). `format=csv` is a ZIP of five CSVs. `download=1` JSON and XML include `shop` and `statistics`. PDF also accepts `rankId`, `stageId`, `onlyIncomplete`, and `q`
+- `GET /api/groups/:groupId/reports/gamification` — same auth: whole-group report (default JSON). `format=csv` is a ZIP of four CSVs. `download=1` JSON and XML include `shop` and `statistics`. PDF also accepts `rankId`, `stageId`, `onlyIncomplete`, and `q`
 - `GET /api/groups/:groupId/reports/shop?detail=0|1` — same auth: shop report (default JSON). `detail=1` adds the purchase log
 - `GET /api/groups/:groupId/students/:accountId/progress` — lecturer: progress tree with `isCompleted` flags
 - `POST /api/groups/:groupId/students/:accountId/activities/:activityId/toggle` — lecturer: toggle single activity completion
