@@ -5,6 +5,7 @@ import { join } from 'path';
 import { BadRequestException, PayloadTooLargeException } from '@nestjs/common';
 
 import { REPORT_PDF_MAX_STUDENTS } from '../../constants/group-report-constants';
+import { buildReportDocument } from './report-pdf.content';
 import type {
   GroupGamificationReport,
   GroupReportActivityColumn,
@@ -64,7 +65,13 @@ describe('ReportPdfService', () => {
     expect(flat).toContain('Żaneta');
     expect(flat).toContain('Zażółć gęślą jaźń');
     expect(flat).toContain('14.12.2026');
+    expect(flat).toContain('Wygenerowano:');
+    expect(flat).toContain('(UTC+');
     expect(flat).toContain('Filtry:');
+    expect(flat).toContain('Imię');
+    expect(flat).toContain('Nazwisko');
+    expect(flat).toContain('Pseudonim');
+    expect(flat).not.toContain('Europe/Warsaw');
     expect(flat).toContain('Żaneta');
     expect(flat).toContain('Adept');
     expect(flat).toContain('Marchewki');
@@ -104,7 +111,14 @@ describe('ReportPdfService', () => {
         studentsWithBadge: 1,
         averagePerStudent: 0.5,
         maxEarnedBySingleStudent: 1,
-        byTier: [],
+        byTier: [{
+          tierId: 1,
+          tierName: 'Zwykłe',
+          defaultKey: 'common',
+          color: null,
+          availableCount: 1,
+          earnedCount: 1,
+        }],
         mostPopular: [],
       },
       shop: {
@@ -144,6 +158,8 @@ describe('ReportPdfService', () => {
     });
     const polishText = (await extract(polish)).text.replace(/\s+/g, ' ');
     expect(polishText).toContain('Statystyki grupy');
+    expect(polishText).toContain('Odznaki');
+    expect(polishText).toContain('3.3%');
     const english = await service.render({
       type: 'gamification',
       lang: ReportLang.En,
@@ -152,6 +168,8 @@ describe('ReportPdfService', () => {
     });
     const englishText = (await extract(english)).text.replace(/\s+/g, ' ');
     expect(englishText).toContain('Group statistics');
+    expect(englishText).toContain('Badges');
+    expect(englishText).toContain('3.3%');
   });
 
   it('repeats the participant header on the next page', async () => {
@@ -163,7 +181,9 @@ describe('ReportPdfService', () => {
     const extracted = await extract(buffer);
     expect(extracted.total).toBeGreaterThan(1);
     const pageTwo = extracted.pages[1] ?? '';
-    expect(pageTwo).toMatch(/Uczestnik(?!i)/);
+    expect(pageTwo).toContain('Imię');
+    expect(pageTwo).toContain('Nazwisko');
+    expect(pageTwo).toContain('Pseudonim');
   });
 
   it('renders an empty group in English with the Warsaw date', async () => {
@@ -179,8 +199,33 @@ describe('ReportPdfService', () => {
     const flat = extracted.text.replace(/\s+/g, ' ');
     expect(flat).toContain('14.12.2026');
     expect(flat).toContain('Page 1');
-    expect(flat).toContain('Filters: none');
-    expect(flat).toContain('all 0 participants');
+    expect(flat).toContain('Generated:');
+    expect(flat).toContain('(UTC+');
+    expect(flat).not.toContain('Filters: none');
+    expect(flat).not.toContain('all 0 participants');
+    expect(flat).not.toContain('Showing');
+    expect((flat.match(/Page 1 of /g) ?? []).length).toBe(1);
+  });
+
+  it('keeps KPI rows unbreakable and omits a duplicate group name on the group report', () => {
+    const document = buildReportDocument({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: emptyReport(GENERATED_AT),
+    });
+    const content = document.content as Array<Record<string, unknown>>;
+    const summary = content.find((node) => node.unbreakable === true);
+    expect(summary).toBeDefined();
+    const titleTexts = content
+      .filter((node) => typeof node.text === 'string')
+      .map((node) => String(node.text));
+    expect(titleTexts[0]).toContain('Raport grupy: Pusta');
+    expect(titleTexts).not.toContain('Pusta');
+    expect(titleTexts.some((text) => text.startsWith('Wygenerowano:'))).toBe(true);
+    const header = document.header as () => Record<string, unknown>;
+    expect(header().columns).toBeUndefined();
+    const footer = document.footer as (page: number, count: number) => Record<string, unknown>;
+    expect(String(footer(1, 1).text)).toContain('Strona 1');
   });
 
   it('renders a portrait participant PDF and the other report types', async () => {
@@ -192,7 +237,9 @@ describe('ReportPdfService', () => {
     const box = mediaBox(participant);
     expect(box.height).toBeGreaterThan(box.width);
     const participantText = (await extract(participant)).text.replace(/\s+/g, ' ');
-    expect(participantText).toContain('Łękawska-Śródka Żaneta');
+    expect(participantText).toContain('Imię: Żaneta');
+    expect(participantText).toContain('Nazwisko: Łękawska-Śródka');
+    expect(participantText).toContain('Pseudonim: Ż');
     expect(participantText).toContain('Podsumowanie');
     expect(participantText).toContain('Ranga');
     expect(participantText).toContain('Saldo');
@@ -216,6 +263,7 @@ describe('ReportPdfService', () => {
     const shopText = (await extract(shop)).text.replace(/\s+/g, ' ');
     expect(shopText).toContain('Eliksir');
     expect(shopText).toContain('Żaneta');
+    expect(shopText).toContain('Imię');
   });
 
   it('labels the participant summary even when there are no activities', async () => {

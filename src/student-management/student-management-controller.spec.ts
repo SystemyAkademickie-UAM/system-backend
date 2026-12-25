@@ -150,7 +150,6 @@ describe('StudentManagementController gamification reports', () => {
     expect(ZipStore.listNames(Buffer.concat(chunks))).toEqual([
       'uczestnicy.csv',
       'zaliczenia.csv',
-      'uczestnicy-podsumowanie.csv',
       'sklep.csv',
       'statystyki.csv',
     ]);

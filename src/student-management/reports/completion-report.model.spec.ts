@@ -1,6 +1,7 @@
 import { REPORT_CSV_COMPLETED_CELL, REPORT_CSV_NOT_COMPLETED_CELL } from '../../constants/group-report-constants';
 import { renderCompletionsCsv } from './completion-report-csv';
 import { buildCompletionReport } from './completion-report.model';
+import { ReportLang } from './report-format';
 import { REPORT_TYPE_COMPLETIONS, REPORT_TYPE_PARTICIPANT } from './report-types';
 
 describe('completion report model', () => {
@@ -22,9 +23,9 @@ describe('completion report model', () => {
     });
     expect(report.students[0]).toMatchObject({ completed: 1, total: 2 });
     expect(renderCompletionsCsv(report)).toBe(
-      '\uFEFFStudent;Stage 1 > Act 1;Stage 1 > Act 2\r\n'
-      + `Kowalski Jan (jkowal);${REPORT_CSV_COMPLETED_CELL};${REPORT_CSV_NOT_COMPLETED_CELL}\r\n`
-      + `'=Nowak Anna;${REPORT_CSV_NOT_COMPLETED_CELL};${REPORT_CSV_COMPLETED_CELL}\r\n`,
+      '\uFEFFFirst name;Last name;Nickname;Stage 1 > Act 1;Stage 1 > Act 2\r\n'
+      + `Jan;Kowalski;jkowal;${REPORT_CSV_COMPLETED_CELL};${REPORT_CSV_NOT_COMPLETED_CELL}\r\n`
+      + `Anna;'=Nowak;;${REPORT_CSV_NOT_COMPLETED_CELL};${REPORT_CSV_COMPLETED_CELL}\r\n`,
     );
   });
 
@@ -74,9 +75,9 @@ describe('completion report model', () => {
       + 'Items purchased;1\r\n'
       + 'Items used;0\r\n'
       + '\r\n'
-      + 'Student;Stage;Activity;Completed\r\n'
-      + 'Kowalski Jan;Stage 1;Act 1;1\r\n'
-      + 'Kowalski Jan;Stage 2;Act 2;0\r\n',
+      + 'First name;Last name;Nickname;Stage;Activity;Completed\r\n'
+      + 'Jan;Kowalski;;Stage 1;Act 1;1\r\n'
+      + 'Jan;Kowalski;;Stage 2;Act 2;0\r\n',
     );
   });
 
@@ -92,7 +93,7 @@ describe('completion report model', () => {
     });
     expect(empty.students).toEqual([]);
     expect(empty.activities).toEqual([]);
-    expect(renderCompletionsCsv(empty)).toBe('\uFEFFStudent\r\n');
+    expect(renderCompletionsCsv(empty)).toBe('\uFEFFFirst name;Last name;Nickname\r\n');
 
     const idle = buildCompletionReport({
       generatedAt: '2026-12-14T12:00:00.000Z',
@@ -108,5 +109,18 @@ describe('completion report model', () => {
       total: 1,
       activities: [{ activityId: 9, status: 'not_completed' }],
     });
+  });
+
+  it('localizes completion CSV headers when lang is Polish', () => {
+    const report = buildCompletionReport({
+      generatedAt: '2026-12-14T12:00:00.000Z',
+      publicGroupId: 100007,
+      groupName: 'Quest Group',
+      scope: { type: REPORT_TYPE_COMPLETIONS },
+      students: [{ accountId: 101, name: 'Jan', surname: 'Kowalski', nickname: 'jkowal' }],
+      stageActivities: [{ stageId: 1, stageName: 'Stage 1', activityId: 10, activityName: 'Act 1' }],
+      completions: new Set(['101:10']),
+    });
+    expect(renderCompletionsCsv(report, ReportLang.Pl).startsWith('\uFEFFImię;Nazwisko;Pseudonim;')).toBe(true);
   });
 });
