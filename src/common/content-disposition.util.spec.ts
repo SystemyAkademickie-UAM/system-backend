@@ -28,6 +28,11 @@ describe('buildContentDisposition', () => {
     expect(parsed.filename).toBe(filename.replace(/[^\x20-\x7E]/g, '_'));
     expect(parsed.filename).not.toBe(filename);
   });
+
+  it('keeps attachment as the default disposition and accepts inline', () => {
+    expect(buildContentDisposition('notes.pdf').startsWith('attachment;')).toBe(true);
+    expect(buildContentDisposition('notes.pdf', 'inline').startsWith('inline;')).toBe(true);
+  });
 });
 
 function parseContentDisposition(header: string): { filename: string; extended: string } {
