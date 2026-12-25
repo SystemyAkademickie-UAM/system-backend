@@ -122,6 +122,10 @@ export interface GroupShopPurchaseLogEntry {
   readonly itemId: number | null;
   readonly itemName: string;
   readonly price: number;
+  /** Internal PDF/CSV fields. Stripped from JSON and XML. */
+  readonly studentName?: string;
+  readonly studentSurname?: string;
+  readonly studentNickname?: string;
 }
 
 /** Shop report for one group. `purchases` is present only when detail is requested. */

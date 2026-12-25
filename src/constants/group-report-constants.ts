@@ -25,67 +25,78 @@ export const GROUP_REPORT_USED_COLUMN_SUFFIX_BY_LANG = {
   en: ' (used)',
 } as const;
 
-/** Leading columns of the wide gamification CSV, one row per student. */
-export const GROUP_GAMIFICATION_CSV_LEADING_HEADERS = [
-  'Student',
-  'Nickname',
-  'Rank',
-  'Currency',
-  'TotalEarned',
-  'Lives',
-] as const;
-
-/** Leading columns of the wide gamification CSV by language. */
-export const GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG = {
-  pl: ['Uczestnik', 'Pseudonim', 'Ranga', 'Waluta', 'Łącznie zdobyte', 'Życia'],
-  en: ['Student', 'Nickname', 'Rank', 'Currency', 'TotalEarned', 'Lives'],
+/** First name / last name / nickname columns used in every participant CSV. */
+export const REPORT_PERSON_CSV_HEADERS_BY_LANG = {
+  pl: ['Imię', 'Nazwisko', 'Pseudonim'],
+  en: ['First name', 'Last name', 'Nickname'],
 } as const;
 
-/** Column that counts completed activities for one student. */
-export const GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE = 'ActivitiesDone';
+/** Missing rank or badges in participant CSVs. */
+export const REPORT_CSV_NONE_BY_LANG = {
+  pl: 'brak',
+  en: 'none',
+} as const;
+
+export const REPORT_CSV_YES_BY_LANG = {
+  pl: 'Tak',
+  en: 'Yes',
+} as const;
+
+export const REPORT_CSV_NO_BY_LANG = {
+  pl: 'Nie',
+  en: 'No',
+} as const;
+
+/** Leading columns of the wide gamification CSV by language. Lives is appended only when enabled. */
+export const GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG = {
+  pl: ['Imię', 'Nazwisko', 'Pseudonim', 'Ranga', 'Waluta', 'Łącznie zdobyte'],
+  en: ['First name', 'Last name', 'Nickname', 'Rank', 'Currency', 'TotalEarned'],
+} as const;
+
+export const GROUP_GAMIFICATION_CSV_LIVES_BY_LANG = {
+  pl: 'Życia',
+  en: 'Lives',
+} as const;
 
 export const GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE_BY_LANG = {
-  pl: 'Zaliczone aktywności',
-  en: 'ActivitiesDone',
+  pl: 'Zaliczone',
+  en: 'Completed',
 } as const;
 
-/** Column that lists earned badge names. */
-export const GROUP_GAMIFICATION_CSV_BADGES = 'Badges';
+export const GROUP_GAMIFICATION_CSV_ACTIVITIES_TOTAL_BY_LANG = {
+  pl: 'Razem',
+  en: 'Total',
+} as const;
+
+export const GROUP_GAMIFICATION_CSV_PERCENT_BY_LANG = {
+  pl: 'Procent',
+  en: 'Percent',
+} as const;
+
+export const GROUP_GAMIFICATION_CSV_ITEMS_OWNED_BY_LANG = {
+  pl: 'Przedmioty posiadane',
+  en: 'Items owned',
+} as const;
+
+export const GROUP_GAMIFICATION_CSV_ITEMS_PURCHASED_BY_LANG = {
+  pl: 'Przedmioty kupione',
+  en: 'Items purchased',
+} as const;
+
+export const GROUP_GAMIFICATION_CSV_ITEMS_USED_BY_LANG = {
+  pl: 'Przedmioty użyte',
+  en: 'Items used',
+} as const;
 
 export const GROUP_GAMIFICATION_CSV_BADGES_BY_LANG = {
   pl: 'Odznaki',
   en: 'Badges',
 } as const;
 
-/** Columns of the shop item summary CSV. */
-export const GROUP_SHOP_CSV_HEADERS = [
-  'ItemId',
-  'Name',
-  'Categories',
-  'IsExtraLife',
-  'IsPublished',
-  'Listed',
-  'BasePrice',
-  'MinPrice',
-  'StockQuantity',
-  'PerStudentLimit',
-  'PurchasedCount',
-  'UsedCount',
-  'OwnedNow',
-  'Revenue',
-  'Buyers',
-  'LastPurchaseAt',
-] as const;
-
-/** Columns of the shop purchase log CSV. */
-export const GROUP_SHOP_PURCHASE_CSV_HEADERS = [
-  'At',
-  'AccountId',
-  'Student',
-  'ItemId',
-  'ItemName',
-  'Price',
-] as const;
+export const GROUP_SHOP_PURCHASE_CSV_HEADERS_BY_LANG = {
+  pl: ['Kiedy', 'Imię', 'Nazwisko', 'Pseudonim', 'Przedmiot', 'Cena'],
+  en: ['At', 'First name', 'Last name', 'Nickname', 'Item', 'Price'],
+} as const;
 
 /** Message thrown by group authorization when the group row is missing. */
 export const GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE = 'Group not found';
@@ -108,11 +119,15 @@ export const REPORT_CSV_COMPLETED_CELL = '1';
 /** CSV cell for an activity that is not completed. */
 export const REPORT_CSV_NOT_COMPLETED_CELL = '0';
 
-/** First column of the group and stage completion CSVs. */
-export const COMPLETION_MATRIX_CSV_STUDENT_HEADER = 'Student';
+export const PARTICIPANT_CSV_HEADERS_BY_LANG = {
+  pl: ['Imię', 'Nazwisko', 'Pseudonim', 'Etap', 'Aktywność', 'Zaliczone'],
+  en: ['First name', 'Last name', 'Nickname', 'Stage', 'Activity', 'Completed'],
+} as const;
 
-/** Columns of the participant completion CSV. */
-export const PARTICIPANT_CSV_HEADERS = ['Student', 'Stage', 'Activity', 'Completed'] as const;
+export const PARTICIPANT_CSV_STAGE_HEADER_BY_LANG = {
+  pl: 'Etap',
+  en: 'Stage',
+} as const;
 
 /** English labels for the participant summary block (CSV is not translated). */
 export const PARTICIPANT_CSV_SUMMARY_RANK = 'Rank';
@@ -137,20 +152,18 @@ export const REPORT_CONTENT_TYPE_PDF = 'application/pdf';
 export const REPORT_CONTENT_TYPE_ZIP = 'application/zip';
 
 /** Files inside the gamification CSV ZIP. */
-export const GAMIFICATION_ZIP_ENTRY_COUNT = 5;
+export const GAMIFICATION_ZIP_ENTRY_COUNT = 4;
 
 export const GAMIFICATION_ZIP_ENTRY_NAMES = {
   pl: {
     participants: 'uczestnicy.csv',
     completions: 'zaliczenia.csv',
-    summary: 'uczestnicy-podsumowanie.csv',
     shop: 'sklep.csv',
     statistics: 'statystyki.csv',
   },
   en: {
     participants: 'participants.csv',
     completions: 'completions.csv',
-    summary: 'participants-summary.csv',
     shop: 'shop.csv',
     statistics: 'statistics.csv',
   },
@@ -161,78 +174,38 @@ export const STATISTICS_CSV_HEADERS_BY_LANG = {
   en: ['Section', 'Metric', 'Value'],
 } as const;
 
-export const PARTICIPANT_SUMMARY_CSV_HEADERS_BY_LANG = {
-  pl: [
-    'Uczestnik',
-    'Pseudonim',
-    'Ranga',
-    'Saldo',
-    'Zdobyte',
-    'Zaliczone',
-    'Razem',
-    'Procent',
-    'Odznaki',
-    'Przedmioty posiadane',
-    'Przedmioty kupione',
-    'Przedmioty użyte',
-  ],
-  en: [
-    'Student',
-    'Nickname',
-    'Rank',
-    'Balance',
-    'Earned',
-    'ActivitiesCompleted',
-    'ActivitiesTotal',
-    'Percent',
-    'Badges',
-    'ItemsOwned',
-    'ItemsPurchased',
-    'ItemsUsed',
-  ],
-} as const;
-
-export const COMPLETION_MATRIX_CSV_STUDENT_HEADER_BY_LANG = {
-  pl: 'Uczestnik',
-  en: 'Student',
-} as const;
-
 export const GROUP_SHOP_CSV_HEADERS_BY_LANG = {
   pl: [
-    'IdPrzedmiotu',
     'Nazwa',
     'Kategorie',
     'Extrażycie',
     'Opublikowany',
     'Wystawiony',
-    'CenaBazowa',
-    'CenaMin',
+    'Cena bazowa',
+    'Cena min.',
     'Stan',
-    'LimitNaUczestnika',
+    'Limit na uczestnika',
     'Kupione',
     'Użyte',
     'Posiadane',
-    'Przychód',
     'Kupujący',
-    'OstatniZakup',
+    'Ostatni zakup',
   ],
   en: [
-    'ItemId',
     'Name',
     'Categories',
-    'IsExtraLife',
-    'IsPublished',
+    'Extra life',
+    'Published',
     'Listed',
-    'BasePrice',
-    'MinPrice',
-    'StockQuantity',
-    'PerStudentLimit',
-    'PurchasedCount',
-    'UsedCount',
-    'OwnedNow',
-    'Revenue',
+    'Base price',
+    'Min. price',
+    'Stock',
+    'Limit per participant',
+    'Purchased',
+    'Used',
+    'Owned',
     'Buyers',
-    'LastPurchaseAt',
+    'Last purchase',
   ],
 } as const;
 
