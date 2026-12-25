@@ -10,6 +10,18 @@ import type { GroupReportStatistics } from './group-report-statistics';
 import { ReportLang } from './report-format';
 
 const GENERATED_AT = '2026-12-14T12:00:00.000Z';
+const ZIP_LOCAL_SIGNATURE = 0x04034b50;
+const ZIP_CENTRAL_SIGNATURE = 0x02014b50;
+const ZIP_EOCD_SIGNATURE = 0x06054b50;
+const ZIP_LOCAL_HEADER_LENGTH = 30;
+const ZIP_CENTRAL_HEADER_LENGTH = 46;
+const ZIP_EOCD_LENGTH = 22;
+const ZIP_LOCAL_TIME_OFFSET = 10;
+const ZIP_LOCAL_DATE_OFFSET = 12;
+const ZIP_CENTRAL_TIME_OFFSET = 12;
+const ZIP_CENTRAL_DATE_OFFSET = 14;
+const DOS_YEAR_BASE = 1980;
+const WARSAW_TIME_ZONE = 'Europe/Warsaw';
 
 function statisticsFixture(): GroupReportStatistics {
   return {
@@ -264,4 +276,87 @@ describe('buildGamificationCsvZip', () => {
     const header = ZipStore.readEntry(zip, 'uczestnicy.csv')!.toString('utf8').replace(CSV_BOM, '').split('\r\n')[0];
     expect(header).not.toContain('Życia');
   });
+
+  it('writes the report generation time into every ZIP entry header', () => {
+    const zip = buildZip(ReportLang.Pl);
+    const expected = warsawDosDateTime(GENERATED_AT);
+    const stamps = readZipDosStamps(zip);
+    expect(stamps).toHaveLength(4);
+    for (const stamp of stamps) {
+      expect(stamp.localTime).toBe(expected.dosTime);
+      expect(stamp.localDate).toBe(expected.dosDate);
+      expect(stamp.centralTime).toBe(expected.dosTime);
+      expect(stamp.centralDate).toBe(expected.dosDate);
+      expect(stamp.localTime).not.toBe(0);
+      expect(stamp.localDate).not.toBe(0);
+    }
+  });
 });
+
+function warsawDosDateTime(iso: string): { dosTime: number; dosDate: number } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: WARSAW_TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  const year = parts.year ?? DOS_YEAR_BASE;
+  const month = parts.month ?? 1;
+  const day = parts.day ?? 1;
+  const hour = parts.hour ?? 0;
+  const minute = parts.minute ?? 0;
+  const second = parts.second ?? 0;
+  return {
+    dosTime: ((hour & 0x1f) << 11) | ((minute & 0x3f) << 5) | (Math.floor(second / 2) & 0x1f),
+    dosDate: (((year - DOS_YEAR_BASE) & 0x7f) << 9) | ((month & 0x0f) << 5) | (day & 0x1f),
+  };
+}
+
+function readZipDosStamps(zip: Buffer): Array<{
+  localTime: number;
+  localDate: number;
+  centralTime: number;
+  centralDate: number;
+}> {
+  const eocdOffset = findEocdOffset(zip);
+  const entryCount = zip.readUInt16LE(eocdOffset + 10);
+  let centralCursor = zip.readUInt32LE(eocdOffset + 16);
+  const stamps = [];
+  for (let i = 0; i < entryCount; i += 1) {
+    if (zip.readUInt32LE(centralCursor) !== ZIP_CENTRAL_SIGNATURE) {
+      throw new Error('Invalid zip central directory');
+    }
+    const nameLength = zip.readUInt16LE(centralCursor + 28);
+    const extraLength = zip.readUInt16LE(centralCursor + 30);
+    const commentLength = zip.readUInt16LE(centralCursor + 32);
+    const localOffset = zip.readUInt32LE(centralCursor + 42);
+    if (zip.readUInt32LE(localOffset) !== ZIP_LOCAL_SIGNATURE) {
+      throw new Error('Invalid zip local header');
+    }
+    stamps.push({
+      localTime: zip.readUInt16LE(localOffset + ZIP_LOCAL_TIME_OFFSET),
+      localDate: zip.readUInt16LE(localOffset + ZIP_LOCAL_DATE_OFFSET),
+      centralTime: zip.readUInt16LE(centralCursor + ZIP_CENTRAL_TIME_OFFSET),
+      centralDate: zip.readUInt16LE(centralCursor + ZIP_CENTRAL_DATE_OFFSET),
+    });
+    centralCursor += ZIP_CENTRAL_HEADER_LENGTH + nameLength + extraLength + commentLength;
+  }
+  return stamps;
+}
+
+function findEocdOffset(zip: Buffer): number {
+  for (let i = zip.length - ZIP_EOCD_LENGTH; i >= 0; i -= 1) {
+    if (zip.readUInt32LE(i) === ZIP_EOCD_SIGNATURE) {
+      return i;
+    }
+  }
+  throw new Error('Zip end of central directory not found');
+}
