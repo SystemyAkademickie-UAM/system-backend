@@ -245,7 +245,6 @@ describe('StudentManagementController report formats', () => {
         expect(ZipStore.listNames(zipBytes)).toEqual([
           'uczestnicy.csv',
           'zaliczenia.csv',
-          'uczestnicy-podsumowanie.csv',
           'sklep.csv',
           'statystyki.csv',
         ]);
@@ -345,7 +344,7 @@ describe('StudentManagementController report formats', () => {
   it('keeps the old defaults: csv for the three matrix reports, json for gamification and shop', async () => {
     const groupResponse = response();
     const groupCsv = await call('completions', undefined, groupResponse);
-    expect(String(groupCsv).startsWith('\uFEFFStudent')).toBe(true);
+    expect(String(groupCsv).startsWith('\uFEFFImię')).toBe(true);
     expect(groupResponse.setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
       buildContentDisposition(`${FILE_BASE.completions}.csv`),
@@ -360,7 +359,7 @@ describe('StudentManagementController report formats', () => {
 
     const studentResponse = response();
     const studentCsv = await call('participant', undefined, studentResponse);
-    expect(String(studentCsv)).toContain('Student;Stage;Activity;Completed');
+    expect(String(studentCsv)).toContain('Imię;Nazwisko;Pseudonim;Etap;Aktywność;Zaliczone');
     expect(studentResponse.setHeader).toHaveBeenCalledWith(
       'Content-Disposition',
       buildContentDisposition(`${FILE_BASE.participant}.csv`),

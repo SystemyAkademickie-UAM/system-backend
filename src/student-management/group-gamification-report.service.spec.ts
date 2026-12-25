@@ -98,10 +98,10 @@ function routeSql(sql: string): unknown[] {
   }
   if (sql.includes('studentName')) {
     return [
-      { accountId: 11, type: 'SHOP_PURCHASE', date: new Date(PURCHASED_AT), value: JSON.stringify({ itemId: 4, itemName: 'Potion', price: 12 }), studentName: 'Jan', studentSurname: 'Kowalski' },
-      { accountId: 11, type: 'ITEM_USED', date: new Date(USED_AT), value: JSON.stringify({ itemId: 4, itemName: 'Potion' }), studentName: 'Jan', studentSurname: 'Kowalski' },
-      { accountId: 11, type: 'SHOP_PURCHASE', date: new Date(EXTRA_LIFE_AT), value: JSON.stringify({ itemId: 8, itemName: 'Extra Life', price: 5, isExtraLife: true }), studentName: 'Jan', studentSurname: 'Kowalski' },
-      { accountId: 12, type: 'SHOP_PURCHASE', date: new Date(MALFORMED_AT), value: JSON.stringify({ itemId: 99, itemName: 'Deleted Hat', price: 7 }), studentName: 'An;na', studentSurname: 'Nowak' },
+      { accountId: 11, type: 'SHOP_PURCHASE', date: new Date(PURCHASED_AT), value: JSON.stringify({ itemId: 4, itemName: 'Potion', price: 12 }), studentName: 'Jan', studentSurname: 'Kowalski', studentNickname: 'J' },
+      { accountId: 11, type: 'ITEM_USED', date: new Date(USED_AT), value: JSON.stringify({ itemId: 4, itemName: 'Potion' }), studentName: 'Jan', studentSurname: 'Kowalski', studentNickname: 'J' },
+      { accountId: 11, type: 'SHOP_PURCHASE', date: new Date(EXTRA_LIFE_AT), value: JSON.stringify({ itemId: 8, itemName: 'Extra Life', price: 5, isExtraLife: true }), studentName: 'Jan', studentSurname: 'Kowalski', studentNickname: 'J' },
+      { accountId: 12, type: 'SHOP_PURCHASE', date: new Date(MALFORMED_AT), value: JSON.stringify({ itemId: 99, itemName: 'Deleted Hat', price: 7 }), studentName: 'An;na', studentSurname: 'Nowak', studentNickname: '=cmd' },
     ];
   }
   if (sql.includes('LIVES_CHANGED')) {
@@ -280,7 +280,8 @@ describe('GroupGamificationReportService', () => {
     const header = csv.split('\r\n')[0]?.replace(/^\uFEFF/, '') ?? '';
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(header.split(';')).toEqual([
-      'Student',
+      'First name',
+      'Last name',
       'Nickname',
       'Rank',
       'Currency',
@@ -289,7 +290,9 @@ describe('GroupGamificationReportService', () => {
       'Quest > Walk',
       'Quest > Run',
       'Boss > Fight',
-      'ActivitiesDone',
+      'Completed',
+      'Total',
+      'Percent',
       'Badges',
       'Extra Life',
       'Potion',
@@ -297,17 +300,21 @@ describe('GroupGamificationReportService', () => {
       'Potion (purchased)',
       'Extra Life (used)',
       'Potion (used)',
+      'Items owned',
+      'Items purchased',
+      'Items used',
     ]);
-    expect(csv).toContain('Kowalski Jan;J;Adventurer;20;40;2;1;0;0;1;Secret Star;0;2;1;1;0;1');
-    expect(csv).toContain('"Nowak An;na";\'=cmd;;0;0;4;0;0;0;0;;0;0;0;0;0;0');
+    expect(csv).toContain('Jan;Kowalski;J;Adventurer;20;40;2;1;0;0;1;3;33;Secret Star;0;2;1;1;0;1;2;3;1');
+    expect(csv).toContain('"An;na";Nowak;\'=cmd;none;0;0;4;0;0;0;0;3;0;none;0;0;0;0;0;0;0;0;0');
   });
 
   it('translates gamification CSV headers for Polish', async () => {
     const report = await service.getGroupGamificationReport(request, GROUP_ID);
     const csv = service.renderGamificationCsv(report, ReportLang.Pl);
     const header = csv.split('\r\n')[0]?.replace(/^\uFEFF/, '') ?? '';
-    expect(header.split(';').slice(0, 6)).toEqual([
-      'Uczestnik',
+    expect(header.split(';').slice(0, 7)).toEqual([
+      'Imię',
+      'Nazwisko',
       'Pseudonim',
       'Ranga',
       'Waluta',
@@ -335,15 +342,50 @@ describe('GroupGamificationReportService', () => {
     expect(extraLife).toMatchObject({ ownedNow: 0, purchasedCount: 1, isExtraLife: true, listed: true });
     expect(deleted).toMatchObject({ name: 'Deleted Hat', listed: false, purchasedCount: 1, revenue: 7 });
     expect(actual.purchases).toEqual([
-      { at: PURCHASED_AT, accountId: 11, student: 'Kowalski Jan', itemId: 4, itemName: 'Potion', price: 12 },
-      { at: EXTRA_LIFE_AT, accountId: 11, student: 'Kowalski Jan', itemId: 8, itemName: 'Extra Life', price: 5 },
-      { at: MALFORMED_AT, accountId: 12, student: 'Nowak An;na', itemId: 99, itemName: 'Deleted Hat', price: 7 },
+      {
+        at: PURCHASED_AT,
+        accountId: 11,
+        student: 'Kowalski Jan',
+        itemId: 4,
+        itemName: 'Potion',
+        price: 12,
+        studentName: 'Jan',
+        studentSurname: 'Kowalski',
+        studentNickname: 'J',
+      },
+      {
+        at: EXTRA_LIFE_AT,
+        accountId: 11,
+        student: 'Kowalski Jan',
+        itemId: 8,
+        itemName: 'Extra Life',
+        price: 5,
+        studentName: 'Jan',
+        studentSurname: 'Kowalski',
+        studentNickname: 'J',
+      },
+      {
+        at: MALFORMED_AT,
+        accountId: 12,
+        student: 'Nowak An;na',
+        itemId: 99,
+        itemName: 'Deleted Hat',
+        price: 7,
+        studentName: 'An;na',
+        studentSurname: 'Nowak',
+        studentNickname: '=cmd',
+      },
     ]);
     const summary = service.renderShopCsv({ ...actual, purchases: undefined });
     expect(summary.startsWith('\uFEFF')).toBe(true);
     expect(summary).toContain('Deleted Hat');
+    expect(summary).toContain('Name;Categories');
+    expect(summary).not.toContain('ItemId');
+    expect(summary).toContain('Yes');
     const detail = service.renderShopCsv(actual);
-    expect(detail).toContain('Kowalski Jan;4;Potion;12');
+    expect(detail).toContain('At;First name;Last name;Nickname;Item;Price');
+    expect(detail).toContain('Jan;Kowalski;J;Potion;12');
+    expect(detail).not.toContain('AccountId');
   });
 });
 

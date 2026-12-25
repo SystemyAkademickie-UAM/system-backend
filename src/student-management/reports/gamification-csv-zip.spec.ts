@@ -199,42 +199,69 @@ function assertCsvEntry(zip: Buffer, name: string, expectedHeaderStart: string):
 }
 
 describe('buildGamificationCsvZip', () => {
-  it('packs five Polish CSV files with BOM and semicolons', () => {
+  it('packs four Polish CSV files with BOM and semicolons', () => {
     const zip = buildZip(ReportLang.Pl);
     expect(ZipStore.listNames(zip)).toEqual([
       'uczestnicy.csv',
       'zaliczenia.csv',
-      'uczestnicy-podsumowanie.csv',
       'sklep.csv',
       'statystyki.csv',
     ]);
-    assertCsvEntry(zip, 'uczestnicy.csv', 'Uczestnik');
-    assertCsvEntry(zip, 'zaliczenia.csv', 'Uczestnik');
-    assertCsvEntry(zip, 'uczestnicy-podsumowanie.csv', 'Uczestnik');
-    assertCsvEntry(zip, 'sklep.csv', 'IdPrzedmiotu');
+    assertCsvEntry(zip, 'uczestnicy.csv', 'Imię');
+    assertCsvEntry(zip, 'zaliczenia.csv', 'Imię');
+    assertCsvEntry(zip, 'sklep.csv', 'Nazwa');
     assertCsvEntry(zip, 'statystyki.csv', 'Sekcja');
+    const participants = ZipStore.readEntry(zip, 'uczestnicy.csv')!.toString('utf8');
+    expect(participants.replace(CSV_BOM, '').split('\r\n')[0]).toMatch(/^Imię;Nazwisko;Pseudonim;/);
+    expect(participants).toContain('Życia');
+    const shop = ZipStore.readEntry(zip, 'sklep.csv')!.toString('utf8');
+    expect(shop).not.toContain('IdPrzedmiotu');
+    expect(shop).toContain('Tak');
     const stats = ZipStore.readEntry(zip, 'statystyki.csv')!.toString('utf8');
     expect(stats).toContain('Uczestnicy');
     expect(stats).toContain('Odznaki');
+    expect(stats).not.toContain('Id grupy');
+    expect(stats).toContain('(UTC+');
+    expect(stats).toContain('Tak');
   });
 
-  it('packs five English CSV files with English headers', () => {
+  it('packs four English CSV files with English headers', () => {
     const zip = buildZip(ReportLang.En);
     expect(ZipStore.listNames(zip)).toEqual([
       'participants.csv',
       'completions.csv',
-      'participants-summary.csv',
       'shop.csv',
       'statistics.csv',
     ]);
-    assertCsvEntry(zip, 'participants.csv', 'Student');
-    assertCsvEntry(zip, 'completions.csv', 'Student');
-    assertCsvEntry(zip, 'participants-summary.csv', 'Student');
-    assertCsvEntry(zip, 'shop.csv', 'ItemId');
+    assertCsvEntry(zip, 'participants.csv', 'First name');
+    assertCsvEntry(zip, 'completions.csv', 'First name');
+    assertCsvEntry(zip, 'shop.csv', 'Name');
     assertCsvEntry(zip, 'statistics.csv', 'Section');
     const participants = ZipStore.readEntry(zip, 'participants.csv')!.toString('utf8');
+    expect(participants.replace(CSV_BOM, '').split('\r\n')[0]).toMatch(/^First name;Last name;Nickname;/);
     expect(participants).toContain('(purchased)');
     expect(participants).toContain('(used)');
     expect(participants).not.toContain('(kupione)');
+    const shop = ZipStore.readEntry(zip, 'shop.csv')!.toString('utf8');
+    expect(shop).not.toContain('ItemId');
+    expect(shop).toContain('Yes');
+    const stats = ZipStore.readEntry(zip, 'statistics.csv')!.toString('utf8');
+    expect(stats).not.toContain('Group id');
+    expect(stats).toContain('(UTC+');
+    expect(stats).toContain('Yes');
+  });
+
+  it('omits the lives column when lives are disabled', () => {
+    const service = Object.create(GroupGamificationReportService.prototype) as GroupGamificationReportService;
+    const zip = buildGamificationCsvZip({
+      report: { ...reportFixture(), group: { ...reportFixture().group, livesEnabled: false } },
+      shop: shopFixture(),
+      statistics: statisticsFixture(),
+      lang: ReportLang.Pl,
+      renderParticipantsCsv: (report, csvLang) => service.renderGamificationCsv(report, csvLang),
+      renderShopItemsCsv: (shop, csvLang) => service.renderShopCsv(shop, csvLang),
+    });
+    const header = ZipStore.readEntry(zip, 'uczestnicy.csv')!.toString('utf8').replace(CSV_BOM, '').split('\r\n')[0];
+    expect(header).not.toContain('Życia');
   });
 });
