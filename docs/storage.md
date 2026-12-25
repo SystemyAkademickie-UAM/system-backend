@@ -21,8 +21,9 @@ Used bytes are the same set the admin storage page already counted:
 1. UUID-named files in `drive/<organizationId>/`.
 2. Group banners (`education.groups.image_ref`) owned by lecturers of that organization, including a file that still lives in another organization folder.
 3. `services.drive` rows for that organization that have no file on disk.
+4. `SUM(services.group_attachments.size_bytes)` for that organization.
 
-A file found on disk is not also added from its database row. Gallery presets and `color:` banners are not files and do not count.
+A file found on disk is not also added from its database row. Gallery presets and `color:` banners are not files and do not count. When an organization has no attachments, drive totals stay the same as before.
 
 The admin storage page still copies a banner found outside the organization folder into `drive/<organizationId>/` (`syncLegacyCopies`). Upload quota checks and `GET /api/storage/usage` are read-only: they count that file and do not copy it.
 
@@ -63,3 +64,19 @@ Removing an image from post markdown, or deleting the post, does not delete the 
 A group banner (`image_ref`) returns `409` `file_in_use` unless the caller sends `force=true`. The group row is left pointing at the UUID; the client shows a missing banner. Post markdown that contains `drive:<uuid>` does not block deletion. The admin file list reports `usedInEntries` (posts of this organization's groups, first 500 files) and `usedAsBanner`.
 
 A ref whose `services.drive` row belongs to another organization is `404`. The other organization's file is not deleted. A second delete of an already removed file returns `200` with `releasedBytes: 0`.
+
+## Group attachments
+
+Markdown file attachments live separately from drive images.
+
+`<DRIVE_STORAGE_ROOT>/attachments/<organizationId>/<groupId>/<stored_key>`
+
+The stored name is always a generated UUID. The user filename is metadata in `services.group_attachments`. Paths are built only from database values and must stay inside the attachments root.
+
+Allowed extensions: `png jpg jpeg gif webp pdf txt csv md zip docx xlsx pptx odt ods odp`. Bytes must match the extension (magic bytes, ZIP container, or UTF-8 without NUL). SVG, HTML/XML markup, and executables are rejected even if renamed.
+
+Defaults: 10 MiB per file, 50 MiB per group. Both limits can be overridden with `GROUP_ATTACHMENT_MAX_FILE_BYTES` and `GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`. Attachment bytes count toward the organization quota together with drive files.
+
+Download requires a session that can read the group. Managers (owning lecturer, org admin of that organization, super) can upload, list, and delete. Enrolled students can download. `GET /api/drive/:uuid` stays public and is unrelated.
+
+Deleting a group `ON DELETE CASCADE` removes `services.group_attachments` rows and does **not** delete the files on disk. There is no cleanup job for those leftover files, or for attachments no longer referenced by any post. Administrators can delete one file or bulk-clean a group through `/api/admin/organizations/:organizationId/groups/.../storage`.
