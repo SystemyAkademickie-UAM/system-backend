@@ -593,44 +593,58 @@ function titleBlock(
 
 function groupStatisticsSection(lang: ReportLang, statistics: GroupReportStatistics): PdfNode[] {
   const en = lang === ReportLang.En;
+  const membersRow = kpiRow([
+    [en ? 'Enrolled' : 'Zapisani', String(statistics.members.enrolledStudents)],
+    [en ? 'Active 7d' : 'Aktywni 7 dni', String(statistics.members.activeLast7Days)],
+    [en ? 'Active 30d' : 'Aktywni 30 dni', String(statistics.members.activeLast30Days)],
+    [en ? 'Posts' : 'Wpisy', String(statistics.members.postsPublished)],
+  ]);
+  const currencyRow = kpiRow([
+    [en ? 'Earned' : 'Zdobyte', String(statistics.currency.totalEarned)],
+    [en ? 'Balance' : 'Saldo', String(statistics.currency.totalCurrentBalance)],
+    [en ? 'Spent' : 'Wydane', String(statistics.currency.totalSpent)],
+    [en ? 'Median earned' : 'Mediana zdobytych', String(statistics.currency.medianEarned)],
+  ]);
+  const activityRow = kpiRow([
+    [en ? 'Badges earned' : 'Odznaki', String(statistics.badges.totalEarned)],
+    [en ? 'Shop purchases' : 'Zakupy', String(statistics.shop.totalPurchased)],
+    [en ? 'Completions' : 'Zaliczenia', String(statistics.activities.totalCompletions)],
+    [en ? 'Avg completion %' : 'Średni % zaliczeń', `${statistics.activities.averageCompletionRatePercent}%`],
+  ]);
   const nodes: PdfNode[] = [
-    ...headingWithFirst(en ? 'Group statistics' : 'Statystyki grupy', kpiRow([
-      [en ? 'Enrolled' : 'Zapisani', String(statistics.members.enrolledStudents)],
-      [en ? 'Active 7d' : 'Aktywni 7 dni', String(statistics.members.activeLast7Days)],
-      [en ? 'Active 30d' : 'Aktywni 30 dni', String(statistics.members.activeLast30Days)],
-      [en ? 'Posts' : 'Wpisy', String(statistics.members.postsPublished)],
-    ])),
-    kpiRow([
-      [en ? 'Earned' : 'Zdobyte', String(statistics.currency.totalEarned)],
-      [en ? 'Balance' : 'Saldo', String(statistics.currency.totalCurrentBalance)],
-      [en ? 'Spent' : 'Wydane', String(statistics.currency.totalSpent)],
-      [en ? 'Median earned' : 'Mediana zdobytych', String(statistics.currency.medianEarned)],
-    ]),
-    kpiRow([
-      [en ? 'Badges earned' : 'Odznaki', String(statistics.badges.totalEarned)],
-      [en ? 'Shop purchases' : 'Zakupy', String(statistics.shop.totalPurchased)],
-      [en ? 'Completions' : 'Zaliczenia', String(statistics.activities.totalCompletions)],
-      [en ? 'Avg completion %' : 'Średni % zaliczeń', `${statistics.activities.averageCompletionRatePercent}%`],
-    ]),
+    {
+      unbreakable: true,
+      stack: [
+        heading(en ? 'Group statistics' : 'Statystyki grupy'),
+        membersRow,
+        currencyRow,
+        activityRow,
+      ],
+    },
   ];
   if (statistics.badges.byTier.length > 0) {
     nodes.push({
-      text: en ? 'Badges' : 'Odznaki',
-      bold: true,
-      margin: [0, 4, 0, 2],
+      unbreakable: true,
+      stack: [
+        {
+          text: en ? 'Badges' : 'Odznaki',
+          bold: true,
+          margin: [0, 4, 0, 2],
+        },
+        dataTable(
+          en
+            ? ['Tier', 'Available', 'Earned']
+            : ['Poziom', 'Dostępne', 'Przyznane'],
+          statistics.badges.byTier.map((tier) => [
+            tier.tierName,
+            String(tier.availableCount),
+            String(tier.earnedCount),
+          ]),
+          ['*', 70, 70],
+          [1, 2],
+        ),
+      ],
     });
-    nodes.push(dataTable(
-      en
-        ? ['Tier', 'Available', 'Earned']
-        : ['Poziom', 'Dostępne', 'Przyznane'],
-      statistics.badges.byTier.map((tier) => [
-        tier.tierName,
-        String(tier.availableCount),
-        String(tier.earnedCount),
-      ]),
-      ['*', 70, 70],
-      [1, 2],
-    ));
   }
   if (statistics.badges.mostPopular.length > 0) {
     nodes.push(dataTable(
@@ -702,15 +716,19 @@ function headingWithFirst(text: string, first: PdfNode): PdfNode[] {
 function kpiRow(items: ReadonlyArray<readonly [string, string]>): PdfNode {
   return {
     unbreakable: true,
-    columns: items.map(([label, value]) => ({
-      width: '*',
-      stack: [
-        { text: pdfText(label), fontSize: 7, color: '#445066' },
-        { text: pdfText(value), bold: true, fontSize: 11 },
-      ],
-    })),
-    columnGap: 8,
-    margin: [0, 0, 0, 6],
+    stack: [
+      {
+        columns: items.map(([label, value]) => ({
+          width: '*',
+          stack: [
+            { text: pdfText(label), fontSize: 7, color: '#445066' },
+            { text: pdfText(value), bold: true, fontSize: 11 },
+          ],
+        })),
+        columnGap: 8,
+        margin: [0, 0, 0, 6],
+      },
+    ],
   };
 }
 
