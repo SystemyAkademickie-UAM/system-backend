@@ -1878,6 +1878,108 @@ Missing file and missing row are success (`releasedBytes: 0`), not an error. A r
 
 ---
 
+## Group attachments (Markdown files)
+
+Lecturers attach files to a group so post Markdown can link them. Unlike `drive:<uuid>` images, these files are **not** public: only members of that group (and the group's managers) can download them. The API stores the Markdown source only; it does not render it.
+
+Allowed extensions: `png`, `jpg`, `jpeg`, `gif`, `webp`, `pdf`, `txt`, `csv`, `md`, `zip`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`. The extension must match the file bytes. SVG, HTML/XML, and executables are rejected even when renamed. The stored MIME type comes from that detection, never from the client's `Content-Type`.
+
+Default limits: **10 MiB** per file (`GROUP_ATTACHMENT_MAX_FILE_BYTES`) and **50 MiB** per group (`GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`). Attachment bytes also count toward the organization quota.
+
+Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `GroupAccessPolicy` (`activeRole` + session organization). Posts currently answer a missing session with HTTP `200` and an error code; these endpoints answer **`403`**. An unknown group is **`403`** (`Group not found`), the same status `GroupAccessPolicy` already uses.
+
+### Attachment DTO
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `id` | uuid | Attachment id. |
+| `groupId` | integer | Group that owns the file. |
+| `originalFilename` | string | Sanitized display name (path, quotes, and control characters removed; max 255). |
+| `mimeType` | string | Detected MIME type. |
+| `sizeBytes` | integer | Stored byte length. |
+| `createdAt` | string | ISO-8601 timestamp. |
+| `uploaderUserId` | integer or null | `auth.users.id` of the uploader. |
+| `url` | string | `/api/groups/<groupId>/attachments/<id>`. |
+| `markdown` | string | Ready-to-paste snippet. Raster images (`png`/`jpg`/`jpeg`/`gif`/`webp`): `![<name without extension>](<url>)`. Everything else: `[<originalFilename>](<url>)`. `[`, `]`, `(`, and `)` in the label are escaped. |
+
+### Upload
+
+**Endpoint:** `POST /api/groups/:groupId/attachments`
+
+**Authorization:** lecturer who owns the group, organization administrator of the group's organization, or super (`assertCanManageGroup`).
+
+**Body:** `multipart/form-data`, field `file`.
+
+**Response:** `201 Created` with the attachment DTO.
+
+**Errors:**
+
+| HTTP | `code` | When |
+| ---: | ------ | ---- |
+| `400` | | Multipart field `file` is missing. |
+| `400` | `unsupported_file_type` | Extension or bytes are not allowed. Nothing is stored. |
+| `403` | | No session, or the caller cannot manage the group. |
+| `413` | `file_too_large` | File exceeds the per-file limit (including Multer `LIMIT_FILE_SIZE`). |
+| `413` | `group_storage_quota_exceeded` | Group attachment bytes + this file would exceed the group quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. |
+| `413` | `storage_quota_exceeded` | Organization quota would be exceeded. Same body as drive uploads. |
+
+### List
+
+**Endpoint:** `GET /api/groups/:groupId/attachments`
+
+**Authorization:** same managers as upload.
+
+**Response:** `200 OK`
+
+```json
+{ "items": [], "usedBytes": 1048576, "quotaBytes": 52428800, "fileCount": 3, "maxFileBytes": 10485760 }
+```
+
+`items` are attachment DTOs, newest first.
+
+### Download
+
+**Endpoint:** `GET /api/groups/:groupId/attachments/:attachmentId`
+
+**Authorization:** any reader of the group (`assertCanReadGroup`: managers and enrolled students).
+
+`:attachmentId` must be a UUID (`400` otherwise). The row must belong to `:groupId`; otherwise `404`. A missing file on disk is also `404`.
+
+**Response headers:**
+
+| Header | Value |
+| ------ | ----- |
+| `Content-Type` | Stored MIME type. |
+| `X-Content-Type-Options` | `nosniff` |
+| `Cache-Control` | `private, no-store` |
+| `Content-Security-Policy` | `default-src 'none'; sandbox` |
+| `Content-Disposition` | `inline` for PNG, JPEG, GIF, WebP, and PDF; `attachment` otherwise. UTF-8 names use RFC 8187 `filename*`. |
+
+### Delete
+
+**Endpoint:** `DELETE /api/groups/:groupId/attachments/:attachmentId`
+
+**Authorization:** same managers as upload.
+
+**Response:** `200 OK` `{ "releasedBytes": 482113, "usedBytes": 0 }`
+
+The database row is removed first, then the file. A missing file on disk is not an error. Markdown that still links the URL is left unchanged.
+
+### Admin group storage
+
+Access: super, or an organization administrator whose session organization equals `:organizationId`, decided by `activeRole`. An administrator acting as `student` has no admin rights. An admin of organization A never sees organization B.
+
+| Method | Path | Result |
+| ------ | ---- | ------ |
+| `GET` | `/api/admin/organizations/:organizationId/groups/storage` | `{ organization: { quotaBytes, usedBytes }, groups: [{ groupId, name, lecturerName, attachmentBytes, attachmentCount, groupQuotaBytes }] }` |
+| `GET` | `/api/admin/organizations/:organizationId/groups/:groupId/storage` | Group totals plus `files`: `{ id, originalFilename, mimeType, sizeBytes, createdAt, uploaderUserId, uploaderName }` |
+| `DELETE` | `/api/admin/organizations/:organizationId/groups/:groupId/storage/files/:attachmentId` | `{ releasedBytes, usedBytes }`. Already gone → `200` with `releasedBytes: 0`. |
+| `DELETE` | `/api/admin/organizations/:organizationId/groups/:groupId/storage` | Bulk clean: `{ deletedCount, releasedBytes }` |
+
+A group that is not in `:organizationId` is `404`. These endpoints delete attachment rows and files only. Drive files and banners are left unchanged.
+
+---
+
 ## SAML 2.0 (per-organization IdP)
 
 These routes implement a **Service Provider (SP)** using `@node-saml/passport-saml`. **IdP settings** (SSO URL, logout URL, signing certificate) are loaded from **`auth.organizations`** + **`auth.idp_certificates`** after the user picks an institution.
