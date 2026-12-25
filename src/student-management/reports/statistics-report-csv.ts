@@ -1,7 +1,12 @@
-import { STATISTICS_CSV_HEADERS_BY_LANG } from '../../constants/group-report-constants';
+import {
+  REPORT_CSV_NO_BY_LANG,
+  REPORT_CSV_YES_BY_LANG,
+  STATISTICS_CSV_HEADERS_BY_LANG,
+} from '../../constants/group-report-constants';
 import { serializeCsv } from '../csv.util';
 import type { GroupReportStatistics } from './group-report-statistics';
 import { ReportLang } from './report-format';
+import { formatReportTimestamp } from './report-pdf.text';
 
 type CsvLang = 'pl' | 'en';
 
@@ -22,7 +27,6 @@ const SECTION = {
 } as const satisfies Record<string, MetricLabel>;
 
 const METRIC = {
-  groupId: { pl: 'Id grupy', en: 'Group id' },
   generatedAt: { pl: 'Wygenerowano', en: 'Generated at' },
   currencyName: { pl: 'Nazwa waluty', en: 'Currency name' },
   currencyEmoji: { pl: 'Emoji waluty', en: 'Currency emoji' },
@@ -70,12 +74,12 @@ function label(pair: MetricLabel, lang: CsvLang): string {
   return pair[lang];
 }
 
-function cell(value: string | number | boolean | null): string {
+function cell(value: string | number | boolean | null, lang: CsvLang): string {
   if (value === null) {
     return '';
   }
   if (typeof value === 'boolean') {
-    return value ? '1' : '0';
+    return value ? REPORT_CSV_YES_BY_LANG[lang] : REPORT_CSV_NO_BY_LANG[lang];
   }
   return String(value);
 }
@@ -87,15 +91,14 @@ function row(
   value: string | number | boolean | null,
 ): [string, string, string] {
   const metricText = typeof metric === 'string' ? metric : label(metric, lang);
-  return [label(section, lang), metricText, cell(value)];
+  return [label(section, lang), metricText, cell(value, lang)];
 }
 
 /** Group statistics as `Section;Metric;Value` / `Sekcja;Wskaźnik;Wartość`. */
 export function renderStatisticsCsv(statistics: GroupReportStatistics, lang: ReportLang): string {
   const csvLang: CsvLang = lang === ReportLang.En ? 'en' : 'pl';
   const rows: Array<[string, string, string]> = [
-    row(csvLang, SECTION.group, METRIC.groupId, statistics.groupId),
-    row(csvLang, SECTION.group, METRIC.generatedAt, statistics.generatedAt),
+    row(csvLang, SECTION.group, METRIC.generatedAt, formatReportTimestamp(statistics.generatedAt, lang)),
     row(csvLang, SECTION.group, METRIC.currencyName, statistics.currencyMeta.name),
     row(csvLang, SECTION.group, METRIC.currencyEmoji, statistics.currencyMeta.emoji),
     row(csvLang, SECTION.members, METRIC.enrolledStudents, statistics.members.enrolledStudents),
