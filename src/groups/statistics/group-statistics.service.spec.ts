@@ -256,6 +256,23 @@ describe('GroupStatisticsService', () => {
       );
     });
 
+    it('computes statistics without a member check for an already-authorized report', async () => {
+      setupDefaultQueryResults();
+      const stats = await service.getComputedGroupStatistics(INTERNAL_GROUP_ID);
+      expect(stats.groupId).toBe(PUBLIC_GROUP_ID);
+      expect(stats).not.toHaveProperty('session');
+      expect(sessionService.resolveSubjectFromRequest).not.toHaveBeenCalled();
+      expect(userRolesService.userHasRole).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException from getComputedGroupStatistics when the group is missing', async () => {
+      groupRepository.findOne.mockResolvedValue(null);
+      await expect(service.getComputedGroupStatistics(INTERNAL_GROUP_ID)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(sessionService.resolveSubjectFromRequest).not.toHaveBeenCalled();
+    });
+
     it('allows enrolled student, group lecturer owner, same-org admin, and super role', async () => {
       setupDefaultQueryResults();
       sessionService.resolveSubjectFromRequest.mockResolvedValue(makeSubject(10, 1));

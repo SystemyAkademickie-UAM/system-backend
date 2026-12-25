@@ -20,6 +20,7 @@ import {
   type ReportType,
 } from './report-types';
 import { serializeReportXml } from './report-xml.util';
+import { publicReportModel } from './shop-report-public';
 
 /** One rendered report body plus the headers the controller should apply. */
 export interface RenderedReport {
@@ -54,6 +55,7 @@ export function renderReport(
   if (format === ReportFormat.Pdf) {
     throw new NotImplementedException(REPORT_PDF_NOT_IMPLEMENTED_MESSAGE);
   }
+  const publicModel = publicReportModel(model);
   if (format === ReportFormat.Csv) {
     return {
       body: csvBody(type, model, options),
@@ -64,7 +66,7 @@ export function renderReport(
   }
   if (format === ReportFormat.Xml) {
     return {
-      body: serializeReportXml(type, model),
+      body: serializeReportXml(type, publicModel),
       contentType: REPORT_CONTENT_TYPE_XML,
       attachment: true,
       filename,
@@ -72,14 +74,14 @@ export function renderReport(
   }
   if (options.download) {
     return {
-      body: JSON.stringify(model, null, REPORT_PRETTY_INDENT_SPACES),
+      body: JSON.stringify(publicModel, null, REPORT_PRETTY_INDENT_SPACES),
       contentType: REPORT_CONTENT_TYPE_JSON,
       attachment: true,
       filename,
     };
   }
   return {
-    body: model,
+    body: publicModel,
     contentType: REPORT_CONTENT_TYPE_JSON,
     attachment: false,
   };
@@ -92,7 +94,7 @@ function csvBody(type: ReportType, model: object, options: RenderReportOptions):
     }
     return options.renderCsv(model);
   }
-  return renderCompletionsCsv(model as CompletionMatrixReport);
+  return renderCompletionsCsv(model as CompletionMatrixReport, options.lang);
 }
 
 /** File name shared by every format, including PDF. */

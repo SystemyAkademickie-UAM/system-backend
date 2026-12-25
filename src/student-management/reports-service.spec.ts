@@ -120,9 +120,9 @@ describe('ReportsService', () => {
 
       const csv = await service.generateGroupReport(mockRequest, 1);
       
-      expect(csv).toContain('Student;Stage 1 > Act 1;Stage 1 > Act 2');
-      expect(csv).toContain('Kowalski Jan (jkowal);1;0');
-      expect(csv).toContain('Nowak Anna;0;1');
+      expect(csv).toContain('First name;Last name;Nickname;Stage 1 > Act 1;Stage 1 > Act 2');
+      expect(csv).toContain('Jan;Kowalski;jkowal;1;0');
+      expect(csv).toContain('Anna;Nowak;;0;1');
     });
 
     it('returns a model and a header-only CSV when the group has no students or activities', async () => {
@@ -134,7 +134,7 @@ describe('ReportsService', () => {
       expect(model.group).toEqual({ id: 1 + GROUP_RESPONSE_GROUP_ID_OFFSET, name: 'Quest Group' });
       expect(model.scope).toEqual({ type: 'completions' });
       const csv = await service.generateGroupReport(mockRequest, 1);
-      expect(csv).toBe('\uFEFFStudent\r\n');
+      expect(csv).toBe('\uFEFFFirst name;Last name;Nickname\r\n');
     });
 
     it('counts zero completions for a student with no backlog rows', async () => {
@@ -154,7 +154,7 @@ describe('ReportsService', () => {
         activities: [{ activityId: 10, status: 'not_completed' }],
       });
       const csv = await service.generateGroupReport(mockRequest, 1);
-      expect(csv).toContain('Kowalski Jan;0');
+      expect(csv).toContain('Jan;Kowalski;;0');
     });
   });
 
@@ -187,8 +187,8 @@ describe('ReportsService', () => {
 
       const csv = await service.generateStageReport(mockRequest, 1, 2);
       
-      expect(csv).toContain('Student;Stage 2 > Act 3');
-      expect(csv).toContain('Kowalski Jan;1');
+      expect(csv).toContain('First name;Last name;Nickname;Stage 2 > Act 3');
+      expect(csv).toContain('Jan;Kowalski;;1');
     });
   });
 
@@ -234,9 +234,9 @@ describe('ReportsService', () => {
       expect(csv).toContain('Rank;none');
       expect(csv).toContain('Balance;0');
       expect(csv).toContain('Activities;1/2 (50%)');
-      expect(csv).toContain('Student;Stage;Activity;Completed');
-      expect(csv).toContain('Kowalski Jan;Stage 1;Act 1;1');
-      expect(csv).toContain('Kowalski Jan;Stage 2;Act 2;0');
+      expect(csv).toContain('First name;Last name;Nickname;Stage;Activity;Completed');
+      expect(csv).toContain('Jan;Kowalski;;Stage 1;Act 1;1');
+      expect(csv).toContain('Jan;Kowalski;;Stage 2;Act 2;0');
     });
   });
 });

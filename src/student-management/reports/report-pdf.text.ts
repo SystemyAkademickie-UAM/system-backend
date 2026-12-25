@@ -11,6 +11,9 @@ const REPLACEMENT = /\uFFFD/g;
 const ELLIPSIS = '…';
 const WRAP_EVERY = 40;
 const WRAP = '\u200B';
+const OFFSET_WITH_MINUTES = /^UTC([+-])(\d{1,2}):(\d{2})$/;
+const OFFSET_HOUR_ONLY = /^UTC([+-])(\d{1,2})$/;
+const MINUTES_ZERO = '00';
 
 /**
  * Text safe to draw: no controls, no emoji, no replacement glyphs, capped length.
@@ -32,7 +35,7 @@ export function pdfText(value: unknown): string {
   return limited.replace(new RegExp(`(.{${WRAP_EVERY}})`, 'gu'), `$1${WRAP}`);
 }
 
-/** `14.12.2026, 11:00 Europe/Warsaw`. */
+/** `14.12.2026, 11:00 (UTC+1)`. */
 export function formatReportTimestamp(generatedAt: string, lang: ReportLang): string {
   const date = new Date(generatedAt);
   const parts = new Intl.DateTimeFormat(lang === ReportLang.En ? 'en-GB' : 'pl-PL', {
@@ -45,9 +48,34 @@ export function formatReportTimestamp(generatedAt: string, lang: ReportLang): st
     hourCycle: 'h23',
   }).formatToParts(date);
   const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? '';
-  return `${pick('day')}.${pick('month')}.${pick('year')}, ${pick('hour')}:${pick('minute')} ${REPORT_TIME_ZONE}`;
+  return `${pick('day')}.${pick('month')}.${pick('year')}, ${pick('hour')}:${pick('minute')} (${utcOffsetLabel(date)})`;
 }
 
 export function formatReportDay(generatedAt: string): string {
   return formatReportTimestamp(generatedAt, ReportLang.Pl).slice(0, 10);
+}
+
+function utcOffsetLabel(date: Date): string {
+  const raw = new Intl.DateTimeFormat('en-US', {
+    timeZone: REPORT_TIME_ZONE,
+    timeZoneName: 'shortOffset',
+  }).formatToParts(date).find((part) => part.type === 'timeZoneName')?.value ?? 'UTC';
+  const normalized = raw.replace(/^GMT/, 'UTC');
+  const withMinutes = OFFSET_WITH_MINUTES.exec(normalized);
+  if (withMinutes !== null) {
+    const sign = withMinutes[1];
+    const hours = String(Number(withMinutes[2]));
+    if (withMinutes[3] === MINUTES_ZERO) {
+      return `UTC${sign}${hours}`;
+    }
+    return `UTC${sign}${hours}:${withMinutes[3]}`;
+  }
+  const hourOnly = OFFSET_HOUR_ONLY.exec(normalized);
+  if (hourOnly !== null) {
+    return `UTC${hourOnly[1]}${String(Number(hourOnly[2]))}`;
+  }
+  if (normalized === 'UTC' || normalized === 'GMT') {
+    return 'UTC+0';
+  }
+  return normalized;
 }

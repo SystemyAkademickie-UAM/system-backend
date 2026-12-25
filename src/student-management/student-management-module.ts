@@ -12,6 +12,7 @@ import { StageEntity } from '../database/entities/stage.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { GroupAuthorizationModule } from '../groups/group-authorization.module';
+import { GroupsModule } from '../groups/groups-module';
 import { GamificationModule } from '../gamification/gamification-module';
 import { OrganizationLogModule } from '../organization-log/organization-log.module';
 import { BacklogModule } from '../backlog/backlog-module';
@@ -43,6 +44,7 @@ import { StageTemplateService } from './stage-template.service';
     AuthTokenSessionModule,
     UserRolesModule,
     GroupAuthorizationModule,
+    GroupsModule,
     GamificationModule,
     BacklogModule,
     OrganizationLogModule,

@@ -1589,18 +1589,18 @@ Five group reports, each on its existing URL. No new paths. `format` is `csv`, `
 
 | Format | Content-Type |
 | --- | --- |
-| csv | `text/csv; charset=utf-8` |
+| csv | `text/csv; charset=utf-8` (gamification: `application/zip`) |
 | json | `application/json; charset=utf-8` |
 | xml | `application/xml; charset=utf-8` |
 | pdf | `application/pdf` |
 
-CSV stays `;`, UTF-8 BOM, CRLF, and a formula guard. Column headers are not translated.
+CSV stays `;`, UTF-8 BOM, CRLF, and a formula guard. Completions, stage, participant, shop, and the gamification CSV ZIP localize file names and column headers by `lang`. Identity columns are `Imię;Nazwisko;Pseudonim` / `First name;Last name;Nickname`.
 
 **Errors:** `400` invalid `format` / `lang` / `detail` / `download`, or (gamification PDF only) an unknown rank id, unknown stage id, or `onlyIncomplete` other than `0` or `1`. `403` not allowed. `404` group, stage, or participant missing. `413` a PDF of more than 2000 students. CSV, JSON, and XML ignore the PDF filter query parameters.
 
 ### Completions, stage, and participant
 
-Same JSON model (`schemaVersion` is `1` only on these three). `group.id` is the public group id. A participant report has one student and a `summary` object (rank, balance, earned, activity counts, badges, item counts) shared by JSON, XML, CSV, and PDF. Completions and stage reports omit `summary`. Group and stage CSV bytes are unchanged aside from the file name (matrix: `Student` plus `<stage> > <activity>`). The participant CSV prepends a labeled summary, then `Student;Stage;Activity;Completed`.
+Same JSON model (`schemaVersion` is `1` only on these three). `group.id` is the public group id. A participant report has one student and a `summary` object (rank, balance, earned, activity counts, badges, item counts) shared by JSON, XML, CSV, and PDF. Completions and stage reports omit `summary`. Group and stage CSV matrices start with `Imię;Nazwisko;Pseudonim` / `First name;Last name;Nickname`, then `<stage> > <activity>`. The participant CSV prepends a labeled summary, then `Imię;Nazwisko;Pseudonim;Etap;Aktywność;Zaliczone` / `First name;Last name;Nickname;Stage;Activity;Completed`. JSON and XML keys are unchanged.
 
 ```json
 {
@@ -1673,12 +1673,12 @@ JSON `group.id` is the **public** group id. Each student's `accountId` is the **
 }
 ```
 
-CSV is one row per student: `Student;Nickname;Rank;Currency;TotalEarned;Lives`, then one `1`/`0` column per activity named `<Stage> > <Activity>`, then `ActivitiesDone`, `Badges`, then one owned-quantity column per product, then `<name> (kupione)` and `<name> (użyte)`.
+`format=csv` is one ZIP (`raport-grupa-…zip` / `report-group-…zip`) with four CSVs: participants (wide table merged with the previous summary columns), completions matrix, shop items, and statistics (`Sekcja;Wskaźnik;Wartość`). Inline JSON is unchanged. `download=1` JSON and XML add `shop` (with the purchase log) and `statistics` (group statistics without `cacheTtlSeconds`). Participant percent is `activities.completed / activities.total`. Shop JSON/XML purchase-log keys stay `at`, `accountId`, `student`, `itemId`, `itemName`, `price`.
 
 ### Group shop report
 **Endpoint:** `GET /api/groups/:groupId/reports/shop`
 
-**Query:** `format=json` (default), `csv`, `xml`, or `pdf`, and `detail=0|1` (default `0`). `detail=1` adds `purchases[]` (`at`, `accountId`, `student`, `itemId`, `itemName`, `price`) to JSON, XML, and PDF. For CSV, `detail=1` downloads that log instead of the item table.
+**Query:** `format=json` (default), `csv`, `xml`, or `pdf`, and `detail=0|1` (default `0`). `detail=1` adds `purchases[]` (`at`, `accountId`, `student`, `itemId`, `itemName`, `price`) to JSON, XML, and PDF. For CSV, `detail=1` downloads that log instead of the item table (`Kiedy;Imię;Nazwisko;Pseudonim;Przedmiot;Cena` / `At;First name;Last name;Nickname;Item;Price`). The item CSV has no internal item id and no revenue column.
 
 Each item has `itemId`, `name`, `categories`, `isExtraLife`, `isPublished`, `listed`, `basePrice`, `minPrice`, `stockQuantity` (`null` means unlimited), `perStudentLimit`, `purchasedCount`, `usedCount`, `ownedNow`, `revenue`, `buyers`, `lastPurchaseAt`. A backlog item whose catalog row was deleted is kept with `listed: false`. `totals` has `purchases`, `uses`, `revenue`, `distinctBuyers`, `itemsListed`, `itemsNeverBought`. `group.id` is the public group id. Purchase-log `accountId` is the internal student account id.
 

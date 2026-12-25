@@ -81,6 +81,108 @@ describe('report XML serializer', () => {
     expectJsonMatchesXml(model, root);
   });
 
+  it('serializes statistics arrays on a gamification download payload', () => {
+    const xml = serializeReportXml(REPORT_TYPE_GAMIFICATION, {
+      ...gamificationReport(),
+      shop: shopReport(),
+      statistics: {
+        groupId: 100007,
+        generatedAt: GENERATED_AT,
+        currencyMeta: { name: 'XP', emoji: null },
+        members: { enrolledStudents: 1, activeLast7Days: 1, activeLast30Days: 1, postsPublished: 0 },
+        currency: {
+          totalEarned: 1,
+          totalCurrentBalance: 1,
+          totalSpent: 0,
+          averageEarned: 1,
+          averageBalance: 1,
+          medianEarned: 1,
+          maxCurrentBalance: 1,
+          maxTotalEarned: 1,
+        },
+        badges: {
+          totalAvailable: 1,
+          totalEarned: 1,
+          uniqueBadgesEarned: 1,
+          studentsWithBadge: 1,
+          averagePerStudent: 1,
+          maxEarnedBySingleStudent: 1,
+          byTier: [{
+            tierId: 1,
+            tierName: 'Zwykłe',
+            defaultKey: 'common',
+            color: null,
+            availableCount: 1,
+            earnedCount: 1,
+          }],
+          mostPopular: [{
+            badgeId: 9,
+            name: 'Star',
+            isSecret: false,
+            earnedCount: 1,
+            sharePercent: 100,
+          }],
+        },
+        shop: {
+          publishedItems: 1,
+          totalPurchased: 1,
+          totalUsed: 0,
+          currentlyHeldInInventories: 1,
+          totalCurrencySpent: 12,
+          mostPopularItems: [{
+            itemId: 4,
+            name: 'Potion',
+            isExtraLife: false,
+            purchaseCount: 1,
+          }],
+        },
+        activities: {
+          totalStages: 1,
+          totalActivities: 1,
+          totalCompletions: 1,
+          averageCompletionRatePercent: 100,
+          maxCompletedBySingleStudent: 1,
+          stageBreakdown: [{
+            stageId: 1,
+            name: 'Quest',
+            activitiesCount: 1,
+            completionsCount: 1,
+            completionRatePercent: 100,
+          }],
+        },
+        ranks: {
+          totalRanks: 1,
+          assignedStudents: 1,
+          distribution: [{
+            rankId: 3,
+            name: 'Adventurer',
+            requiredPoints: 10,
+            studentsCount: 1,
+            sharePercent: 100,
+          }],
+        },
+        lives: {
+          enabled: true,
+          label: 'Hearts',
+          maxLives: 3,
+          startingLives: 3,
+          averageLives: 2,
+          studentsWithFullLives: 0,
+          studentsWithZeroLives: 0,
+          extraLivesPurchased: 0,
+        },
+      },
+    });
+    expect(xml).toContain('<badgeTier>');
+    expect(xml).toContain('<popularBadge>');
+    expect(xml).toContain('<popularItem>');
+    expect(xml).toContain('<stageBreakdown>');
+    expect(xml).toContain('<rankShare>');
+    expect(() => serializeReportXml(REPORT_TYPE_GAMIFICATION, {
+      leftover: [{ id: 1 }],
+    })).toThrow('No XML item element for array "leftover"');
+  });
+
   it('omits an undefined shop purchase log', () => {
     const report = shopReport();
     delete (report as { purchases?: unknown }).purchases;

@@ -80,5 +80,6 @@ import { JoinTokensService } from './join-tokens/join-tokens.service';
     GroupStatisticsService,
     JoinTokensService,
   ],
+  exports: [GroupStatisticsService],
 })
 export class GroupsModule {}

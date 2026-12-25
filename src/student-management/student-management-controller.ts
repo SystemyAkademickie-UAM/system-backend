@@ -20,9 +20,23 @@ import type { Request, Response } from 'express';
 
 import { buildContentDisposition } from '../common/content-disposition.util';
 import { toInternalGroupId } from '../constants/group-api-constants';
-import { REPORT_CACHE_CONTROL, REPORT_CONTENT_TYPE_PDF, REPORT_NOSNIFF } from '../constants/group-report-constants';
+import {
+  REPORT_CACHE_CONTROL,
+  REPORT_CONTENT_TYPE_PDF,
+  REPORT_CONTENT_TYPE_ZIP,
+  REPORT_NOSNIFF,
+  ZIP_EXTENSION,
+} from '../constants/group-report-constants';
+import { GroupStatisticsService } from '../groups/statistics/group-statistics.service';
 import { GroupGamificationReportService } from './group-gamification-report.service';
-import type { GroupGamificationReport, GroupShopReport } from './group-gamification-report.types';
+import type {
+  GroupGamificationDownloadReport,
+  GroupGamificationReport,
+  GroupShopReport,
+} from './group-gamification-report.types';
+import { buildGamificationCsvZip } from './reports/gamification-csv-zip';
+import { toGroupReportStatistics, type GroupReportStatistics } from './reports/group-report-statistics';
+import { buildReportFilename } from './reports/report-filename.util';
 import { ShopReportDetailFlag } from './group-report-format';
 import { parseGamificationPdfFilters, type GamificationPdfFilterInput } from './reports/report-pdf.filters';
 import { ReportPdfService } from './reports/report-pdf.service';
@@ -63,6 +77,7 @@ export class StudentManagementController {
     private readonly reportsService: ReportsService,
     private readonly groupGamificationReportService: GroupGamificationReportService,
     private readonly reportPdfService: ReportPdfService,
+    private readonly groupStatisticsService: GroupStatisticsService,
     private readonly shopStudentService: ShopStudentService) {}
 
   // ── Part 1: Student list table ──────────────────────────────────────
@@ -474,26 +489,47 @@ export class StudentManagementController {
     const resolvedFormat = format ?? ReportFormat.Json;
     const internalGroupId = toInternalGroupId(publicGroupId);
     const report = await this.groupGamificationReportService.getGroupGamificationReport(req, internalGroupId);
+    const resolvedLang = lang ?? ReportLang.Pl;
     const filters: GamificationPdfFilterInput | undefined = resolvedFormat === ReportFormat.Pdf
       ? { rankId, stageId, onlyIncomplete, q }
       : undefined;
     if (filters !== undefined) {
       parseGamificationPdfFilters(report, filters);
     }
-    const shop = filters === undefined
-      ? undefined
-      : await this.groupGamificationReportService.getGroupShopReport(req, internalGroupId, false);
+    const isJsonDownload = resolvedFormat === ReportFormat.Json && download === ReportDownloadFlag.On;
+    const needsExtras = resolvedFormat === ReportFormat.Xml
+      || resolvedFormat === ReportFormat.Pdf
+      || resolvedFormat === ReportFormat.Csv
+      || isJsonDownload;
+    const includePurchases = resolvedFormat === ReportFormat.Xml || isJsonDownload;
+    const shop = needsExtras
+      ? await this.groupGamificationReportService.getGroupShopReport(req, internalGroupId, includePurchases)
+      : undefined;
+    const statistics = needsExtras
+      ? toGroupReportStatistics(await this.groupStatisticsService.getComputedGroupStatistics(internalGroupId))
+      : undefined;
+    if (resolvedFormat === ReportFormat.Csv) {
+      if (shop === undefined || statistics === undefined) {
+        throw new Error('Gamification CSV ZIP requires shop and statistics');
+      }
+      return this.sendGamificationZip(res, report, shop, statistics, resolvedLang);
+    }
+    const model: GroupGamificationReport | GroupGamificationDownloadReport =
+      shop !== undefined && statistics !== undefined
+        ? { ...report, shop, statistics }
+        : report;
     return this.sendReport(
       res,
       REPORT_TYPE_GAMIFICATION,
-      report,
+      model,
       resolvedFormat,
       publicGroupId,
       lang,
       download,
-      (model) => this.groupGamificationReportService.renderGamificationCsv(model as GroupGamificationReport),
+      (csvModel) => this.groupGamificationReportService.renderGamificationCsv(csvModel as GroupGamificationReport),
       filters,
       shop,
+      statistics,
     );
   }
 
@@ -527,7 +563,10 @@ export class StudentManagementController {
       publicGroupId,
       lang,
       download,
-      (model) => this.groupGamificationReportService.renderShopCsv(model as GroupShopReport),
+      (model) => this.groupGamificationReportService.renderShopCsv(
+        model as GroupShopReport,
+        lang ?? ReportLang.Pl,
+      ),
     );
   }
 
@@ -542,6 +581,7 @@ export class StudentManagementController {
     renderCsv?: (model: object) => string,
     pdfFilters?: GamificationPdfFilterInput,
     shop?: GroupShopReport,
+    statistics?: GroupReportStatistics,
   ): Promise<unknown> {
     const options = {
       publicGroupId,
@@ -557,6 +597,7 @@ export class StudentManagementController {
         lang: options.lang,
         filters: pdfFilters,
         shop,
+        statistics,
       });
       this.applyReportHeaders(res, {
         body: buffer,
@@ -573,6 +614,44 @@ export class StudentManagementController {
     const rendered = renderReport(type, model, format, options);
     this.applyReportHeaders(res, rendered);
     return rendered.body;
+  }
+
+  private sendGamificationZip(
+    res: Response,
+    report: GroupGamificationReport,
+    shop: GroupShopReport,
+    statistics: GroupReportStatistics,
+    lang: ReportLang,
+  ): StreamableFile {
+    const zip = buildGamificationCsvZip({
+      report,
+      shop,
+      statistics,
+      lang,
+      renderParticipantsCsv: (model, csvLang) =>
+        this.groupGamificationReportService.renderGamificationCsv(model, csvLang),
+      renderShopItemsCsv: (model, csvLang) =>
+        this.groupGamificationReportService.renderShopCsv(model, csvLang),
+    });
+    const filename = buildReportFilename({
+      lang,
+      type: REPORT_TYPE_GAMIFICATION,
+      groupName: report.group.name,
+      groupId: report.group.id,
+      generatedAt: report.generatedAt,
+      extension: ZIP_EXTENSION,
+    });
+    this.applyReportHeaders(res, {
+      body: zip,
+      contentType: REPORT_CONTENT_TYPE_ZIP,
+      attachment: true,
+      filename,
+    });
+    return new StreamableFile(zip, {
+      type: REPORT_CONTENT_TYPE_ZIP,
+      disposition: buildContentDisposition(filename),
+      length: zip.length,
+    });
   }
 
   private applyReportHeaders(res: Response, rendered: RenderedReport): void {

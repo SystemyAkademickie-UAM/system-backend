@@ -1,7 +1,6 @@
 import {
-  COMPLETION_MATRIX_CSV_STUDENT_HEADER,
   GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR,
-  PARTICIPANT_CSV_HEADERS,
+  PARTICIPANT_CSV_HEADERS_BY_LANG,
   PARTICIPANT_CSV_SECRET_BADGE_SUFFIX,
   PARTICIPANT_CSV_SUMMARY_ACTIVITIES,
   PARTICIPANT_CSV_SUMMARY_BADGES,
@@ -15,30 +14,40 @@ import {
   REPORT_ACTIVITY_STATUS_COMPLETED,
   REPORT_CSV_COMPLETED_CELL,
   REPORT_CSV_NOT_COMPLETED_CELL,
+  REPORT_PERSON_CSV_HEADERS_BY_LANG,
 } from '../../constants/group-report-constants';
 import { CSV_BOM, CSV_SEPARATOR, escapeCsvField, serializeCsv } from '../csv.util';
-import type { CompletionMatrixReport, CompletionReportStudent, ParticipantReportSummary } from './completion-report.types';
+import type { CompletionMatrixReport, ParticipantReportSummary } from './completion-report.types';
 import {
   emptyParticipantSummary,
   formatParticipantActivityCounts,
 } from './participant-report-summary';
+import { ReportLang } from './report-format';
 import { REPORT_TYPE_PARTICIPANT } from './report-types';
+
+function csvLang(lang: ReportLang): 'pl' | 'en' {
+  return lang === ReportLang.En ? 'en' : 'pl';
+}
 
 /**
  * Renders completions CSV.
  * Group and stage reports keep the historical student × activity matrix.
  * The participant report prepends a labeled summary, then one row per activity.
  */
-export function renderCompletionsCsv(report: CompletionMatrixReport): string {
+export function renderCompletionsCsv(
+  report: CompletionMatrixReport,
+  lang: ReportLang = ReportLang.En,
+): string {
   if (report.scope.type === REPORT_TYPE_PARTICIPANT) {
-    return renderParticipantCsv(report);
+    return renderParticipantCsv(report, lang);
   }
-  return renderMatrixCsv(report);
+  return renderMatrixCsv(report, lang);
 }
 
-function renderMatrixCsv(report: CompletionMatrixReport): string {
+function renderMatrixCsv(report: CompletionMatrixReport, lang: ReportLang): string {
+  const key = csvLang(lang);
   const header = [
-    COMPLETION_MATRIX_CSV_STUDENT_HEADER,
+    ...REPORT_PERSON_CSV_HEADERS_BY_LANG[key],
     ...report.activities.map(
       (activity) => `${activity.stageName}${GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR}${activity.name}`,
     ),
@@ -51,31 +60,33 @@ function renderMatrixCsv(report: CompletionMatrixReport): string {
       statusByActivity.get(activity.id) === REPORT_ACTIVITY_STATUS_COMPLETED
         ? REPORT_CSV_COMPLETED_CELL
         : REPORT_CSV_NOT_COMPLETED_CELL);
-    return [formatStudentName(student), ...cells];
+    return [student.name, student.surname, student.nickname, ...cells];
   });
   return serializeCsv(header, rows);
 }
 
-function renderParticipantCsv(report: CompletionMatrixReport): string {
+function renderParticipantCsv(report: CompletionMatrixReport, lang: ReportLang): string {
   const student = report.students[0];
   const summary = report.summary ?? emptyParticipantSummary(student?.completed ?? 0, student?.total ?? 0);
   const summaryBlock = serializeLabeledPairs(participantSummaryCsvRows(summary));
+  const headers = [...PARTICIPANT_CSV_HEADERS_BY_LANG[csvLang(lang)]];
   if (student === undefined) {
-    return joinCsvBlocks(summaryBlock, serializeCsv([...PARTICIPANT_CSV_HEADERS], []));
+    return joinCsvBlocks(summaryBlock, serializeCsv(headers, []));
   }
-  const label = formatStudentName(student);
   const statusByActivity = new Map(
     student.activities.map((activity) => [activity.activityId, activity.status]),
   );
   const rows = report.activities.map((activity) => [
-    label,
+    student.name,
+    student.surname,
+    student.nickname,
     activity.stageName,
     activity.name,
     statusByActivity.get(activity.id) === REPORT_ACTIVITY_STATUS_COMPLETED
       ? REPORT_CSV_COMPLETED_CELL
       : REPORT_CSV_NOT_COMPLETED_CELL,
   ]);
-  return joinCsvBlocks(summaryBlock, serializeCsv([...PARTICIPANT_CSV_HEADERS], rows));
+  return joinCsvBlocks(summaryBlock, serializeCsv(headers, rows));
 }
 
 function participantSummaryCsvRows(summary: ParticipantReportSummary): Array<[string, string]> {
@@ -106,12 +117,4 @@ function serializeLabeledPairs(pairs: ReadonlyArray<readonly [string, string]>):
 function joinCsvBlocks(first: string, second: string): string {
   const rest = second.startsWith(CSV_BOM) ? second.slice(CSV_BOM.length) : second;
   return `${first}\r\n${rest}`;
-}
-
-function formatStudentName(student: CompletionReportStudent): string {
-  const fullName = `${student.surname} ${student.name}`.trim();
-  if (student.nickname && student.nickname !== fullName) {
-    return `${fullName} (${student.nickname})`;
-  }
-  return fullName;
 }
