@@ -42,9 +42,8 @@ export class GroupTemplatesController {
     }
 
     const accountId = await this.groupsService.assertLecturerOwnsGroupAndGetAccountId(
-      subject.userId,
-      internalGroupId,
-      subject.organizationId);
+      subject,
+      internalGroupId);
 
     const creatorAccountId = await this.resolveTemplateCreatorAccountId(accountId, dto.devCreatorEmail);
 

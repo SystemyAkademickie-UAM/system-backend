@@ -97,6 +97,16 @@ function collectProductionSamlJwtSecretIssues(): string[] {
   return [];
 }
 
+function collectProductionCorsOriginIssues(): string[] {
+  if (process.env.NODE_ENV !== 'production') {
+    return [];
+  }
+  if (!isNonEmptyString(process.env.CORS_ORIGIN)) {
+    return ['CORS_ORIGIN'];
+  }
+  return [];
+}
+
 function collectProductionBackupKeyIssues(): string[] {
   if (process.env.NODE_ENV !== 'production') {
     return [];
@@ -131,6 +141,7 @@ export function assertRequiredEnv(): void {
     ...collectProductionApiTokenIssues(),
     ...collectProductionSamlJwtSecretIssues(),
     ...collectProductionBackupKeyIssues(),
+    ...collectProductionCorsOriginIssues(),
   ];
   throwIfMissing(missing);
 }

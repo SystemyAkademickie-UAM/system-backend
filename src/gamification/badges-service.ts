@@ -62,10 +62,7 @@ export class BadgesService {
       throw new UnauthorizedException('Not authorized');
     }
     await this.assertGroupExists(groupId);
-    const isOwner = await this.groupAuthorizationService.isLecturerOwner(
-      subject.userId,
-      groupId,
-      subject.organizationId);
+    const isOwner = await this.groupAuthorizationService.isLecturerOwner(subject, groupId);
     if (isOwner) {
       const allBadges = await this.badgeRepository.find({
         where: { groupId },
@@ -115,7 +112,7 @@ export class BadgesService {
   }
 
   /**
-   * Deletes a badge and revokes it from all students (currency only; totalEarned unchanged).
+   * Deletes a badge and revokes it from all students (currency and totalEarned both decrease).
    */
   async deleteBadge(
     req: Request,

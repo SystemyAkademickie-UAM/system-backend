@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { LECTURER_ROLE_NAME } from '../constants/role-name-constants';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -32,6 +33,7 @@ export class RanksService {
     private readonly backlogService: BacklogService,
     private readonly dataSource: DataSource,
     private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy,
     @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
   /**
@@ -43,7 +45,7 @@ export class RanksService {
     if (!subject) {
       throw new UnauthorizedException('Not authorized');
     }
-    await this.assertGroupExists(groupId);
+    await this.groupAccessPolicy.assertCanReadGroup(subject, groupId);
     return this.rankRepository.find({
       where: { groupId },
       order: { requiredPoints: 'ASC' },

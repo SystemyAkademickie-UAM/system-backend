@@ -18,6 +18,7 @@ import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { BacklogService } from '../backlog/backlog-service';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { StagesService } from './stages-service';
 
@@ -86,6 +87,13 @@ describe('StagesService', () => {
           },
         },
         { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+        {
+          provide: GroupAccessPolicy,
+          useValue: {
+            assertCanReadGroup: jest.fn().mockResolvedValue(undefined),
+            canManageGroup: jest.fn().mockResolvedValue(false),
+          },
+        },
       ],
     }).compile();
 

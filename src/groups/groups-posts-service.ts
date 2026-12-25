@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import {
   GROUP_API_JSON_STATUS_OK,
@@ -81,7 +82,8 @@ export class GroupsPostsService {
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     @InjectRepository(PostEntity)
     private readonly postRepository: Repository<PostEntity>,
-    private readonly backlogService: BacklogService) {}
+    private readonly backlogService: BacklogService,
+    private readonly groupAccessPolicy: GroupAccessPolicy) {}
 
   async createPost(
     req: Request,
@@ -92,23 +94,12 @@ export class GroupsPostsService {
     if (!subject) {
       return { status: GROUP_API_JSON_STATUS_OK, post: POST_ERROR_CODE_NOT_AUTHORIZED }; // -1 = Not authorized
     }
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      LECTURER_ROLE_NAME);
-    if (lecturerAccountId === null) {
-      return { status: GROUP_API_JSON_STATUS_OK, post: POST_ERROR_CODE_NOT_AUTHORIZED }; // -1 = Not authorized
-    }
-
     const groupId =
       publicGroupId >= GROUP_RESPONSE_GROUP_ID_OFFSET
         ? publicGroupId - GROUP_RESPONSE_GROUP_ID_OFFSET
         : publicGroupId;
-
-    const ownsGroup = await this.groupRepository.exist({
-      where: { id: groupId, teacherAccountId: lecturerAccountId },
-    });
-    if (!ownsGroup) {
-      return { status: GROUP_API_JSON_STATUS_OK, post: POST_ERROR_CODE_NOT_AUTHORIZED }; // -1 = Not authorized
+    if (!(await this.groupAccessPolicy.canManageGroup(subject, groupId))) {
+      return { status: GROUP_API_JSON_STATUS_OK, post: POST_ERROR_CODE_NOT_AUTHORIZED };
     }
 
     try {
@@ -164,35 +155,8 @@ export class GroupsPostsService {
         ? publicGroupId - GROUP_RESPONSE_GROUP_ID_OFFSET
         : publicGroupId;
 
-    let authorized = false;
-    let ownsGroup = false;
-
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      LECTURER_ROLE_NAME);
-    if (lecturerAccountId !== null) {
-      ownsGroup = await this.groupRepository.exist({
-        where: { id: groupId, teacherAccountId: lecturerAccountId },
-      });
-      if (ownsGroup) {
-        authorized = true;
-      }
-    }
-
-    if (!authorized) {
-      const studentAccountId = await this.userRolesService.findAccountIdForRole(
-        subject.userId,
-        STUDENT_ROLE_NAME);
-      if (studentAccountId !== null) {
-        const enrolled = await this.enrollmentRepository.exist({
-          where: { groupId, studentAccountId },
-        });
-        if (enrolled) {
-          authorized = true;
-        }
-      }
-    }
-
+    const ownsGroup = await this.groupAccessPolicy.canManageGroup(subject, groupId);
+    const authorized = ownsGroup || (await this.groupAccessPolicy.canReadGroup(subject, groupId));
     if (!authorized) {
       return { status: GROUP_API_JSON_STATUS_OK, posts: [] };
     }
@@ -234,22 +198,11 @@ export class GroupsPostsService {
     if (!subject) {
       return { status: GROUP_API_JSON_STATUS_OK, deleted: false };
     }
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      LECTURER_ROLE_NAME);
-    if (lecturerAccountId === null) {
-      return { status: GROUP_API_JSON_STATUS_OK, deleted: false };
-    }
-
     const groupId =
       publicGroupId >= GROUP_RESPONSE_GROUP_ID_OFFSET
         ? publicGroupId - GROUP_RESPONSE_GROUP_ID_OFFSET
         : publicGroupId;
-
-    const ownsGroup = await this.groupRepository.exist({
-      where: { id: groupId, teacherAccountId: lecturerAccountId },
-    });
-    if (!ownsGroup) {
+    if (!(await this.groupAccessPolicy.canManageGroup(subject, groupId))) {
       return { status: GROUP_API_JSON_STATUS_OK, deleted: false };
     }
 
@@ -275,22 +228,11 @@ export class GroupsPostsService {
     if (!subject) {
       return { status: GROUP_API_JSON_STATUS_OK, updated: false };
     }
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      LECTURER_ROLE_NAME);
-    if (lecturerAccountId === null) {
-      return { status: GROUP_API_JSON_STATUS_OK, updated: false };
-    }
-
     const groupId =
       publicGroupId >= GROUP_RESPONSE_GROUP_ID_OFFSET
         ? publicGroupId - GROUP_RESPONSE_GROUP_ID_OFFSET
         : publicGroupId;
-
-    const ownsGroup = await this.groupRepository.exist({
-      where: { id: groupId, teacherAccountId: lecturerAccountId },
-    });
-    if (!ownsGroup) {
+    if (!(await this.groupAccessPolicy.canManageGroup(subject, groupId))) {
       return { status: GROUP_API_JSON_STATUS_OK, updated: false };
     }
 

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthAccessModule } from '../auth/access/auth-access.module';
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { BacklogEntity } from '../database/entities/backlog.entity';
@@ -16,6 +17,7 @@ import { BacklogService } from './backlog-service';
   imports: [
     TypeOrmModule.forFeature([BacklogEntity, GroupEntity, EnrollmentEntity, AccountEntity, UserEntity]),
     AuthTokenSessionModule,
+    AuthAccessModule,
     UserRolesModule,
     OrganizationLogModule,
   ],

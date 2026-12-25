@@ -24,3 +24,6 @@ export const JOIN_TOKEN_CONFIRM_THROTTLE_LIMIT = 10;
 
 /** Max `POST /api/groups/:groupId/join-tokens` creates per window per client IP. */
 export const JOIN_TOKEN_CREATE_THROTTLE_LIMIT = 20;
+
+/** Max `POST /api/client-logs` ingest calls per window per client IP. */
+export const CLIENT_LOGS_THROTTLE_LIMIT = 30;

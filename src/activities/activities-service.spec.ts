@@ -9,6 +9,7 @@ import { ActivityEntity } from '../database/entities/activity.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { ActivityBacklogEntity } from '../database/entities/activity-backlog.entity';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { ACTIVITY_RESPONSE_NOT_AUTHORIZED_ID } from '../constants/activity-api-constants';
 
@@ -22,6 +23,10 @@ describe('ActivitiesService', () => {
   let groupAuthorizationService: {
     assertLecturerOwnsGroup: jest.Mock;
     isLecturerOwner: jest.Mock;
+  };
+  let groupAccessPolicy: {
+    assertCanReadGroup: jest.Mock;
+    canManageGroup: jest.Mock;
   };
   let mockQueryBuilder: {
     select: jest.Mock;
@@ -71,6 +76,11 @@ describe('ActivitiesService', () => {
       assertLecturerOwnsGroup: jest.fn().mockResolvedValue(10),
       isLecturerOwner: jest.fn().mockResolvedValue(true),
     };
+    groupAccessPolicy = {
+      assertCanReadGroup: jest.fn().mockResolvedValue(undefined),
+      canManageGroup: jest.fn().mockResolvedValue(true),
+    };
+    stageRepository.findOne.mockResolvedValue({ id: 10, groupId: 1, visibilityStatus: 1 });
     activityRepository.save = jest.fn();
 
     const module: TestingModule = await Test.createTestingModule({
@@ -86,6 +96,7 @@ describe('ActivitiesService', () => {
           provide: GroupAuthorizationService,
           useValue: groupAuthorizationService,
         },
+        { provide: GroupAccessPolicy, useValue: groupAccessPolicy },
       ],
     }).compile();
 
@@ -109,7 +120,7 @@ describe('ActivitiesService', () => {
       ]);
       
       const req = {} as Request;
-      const result = await service.handleActivity(req, { method: 'retrieve' });
+      const result = await service.handleActivity(req, { method: 'retrieve', stageId: 10 });
       
       expect(result.statusCode).toBe(200);
       expect(result.activities).toBeDefined();
@@ -129,6 +140,7 @@ describe('ActivitiesService', () => {
     });
 
     it('should attach completionCount and completedAt for student', async () => {
+      groupAccessPolicy.canManageGroup.mockResolvedValue(false);
       userRolesService.userHasRole.mockResolvedValue(false);
       activityRepository.find.mockResolvedValue([
         { id: 1, stageId: 10, name: 'Activity 1', currency: 100, educationalDescription: '', storyDescription: '', isVisible: true },
@@ -143,7 +155,7 @@ describe('ActivitiesService', () => {
         .mockResolvedValueOnce([{ activityId: '1', completedAt: mockDate }]);
 
       const req = {} as Request;
-      const result = await service.handleActivity(req, { method: 'retrieve' });
+      const result = await service.handleActivity(req, { method: 'retrieve', stageId: 10 });
 
       expect(result.statusCode).toBe(200);
       expect(result.activities).toBeDefined();
@@ -159,7 +171,14 @@ describe('ActivitiesService', () => {
       expect(act2?.completedAt).toBeNull();
     });
 
+    it('rejects retrieve without stageId or activityId', async () => {
+      const result = await service.handleActivity({} as Request, { method: 'retrieve' });
+      expect(result.statusCode).toBe(403);
+      expect(result.activity).toBe(ACTIVITY_RESPONSE_NOT_AUTHORIZED_ID);
+    });
+
     it('omits a hidden activity for a student', async () => {
+      groupAccessPolicy.canManageGroup.mockResolvedValue(false);
       userRolesService.userHasRole.mockResolvedValue(false);
       activityRepository.find.mockResolvedValue([
         { id: 1, stageId: 10, name: 'Activity 1', currency: 100, educationalDescription: '', storyDescription: '', isVisible: true },
@@ -171,7 +190,7 @@ describe('ActivitiesService', () => {
       mockQueryBuilder.getRawMany.mockResolvedValue([]);
 
       const req = {} as Request;
-      const result = await service.handleActivity(req, { method: 'retrieve' });
+      const result = await service.handleActivity(req, { method: 'retrieve', stageId: 10 });
 
       expect(result.statusCode).toBe(200);
       expect(result.activities?.map((activity) => activity.id)).toEqual([1]);
@@ -191,7 +210,7 @@ describe('ActivitiesService', () => {
         ]);
 
       const req = {} as Request;
-      const result = await service.handleActivity(req, { method: 'retrieve' });
+      const result = await service.handleActivity(req, { method: 'retrieve', stageId: 10 });
       const activity = result.activities?.find((item) => item.id === 1);
 
       expect(result.activities).toHaveLength(1);
@@ -218,7 +237,7 @@ describe('ActivitiesService', () => {
 
       expect(result.activity).toBe(ACTIVITY_RESPONSE_NOT_AUTHORIZED_ID);
       expect(activityRepository.save).not.toHaveBeenCalled();
-      expect(groupAuthorizationService.assertLecturerOwnsGroup).toHaveBeenCalledWith(1, 99);
+      expect(groupAuthorizationService.assertLecturerOwnsGroup).toHaveBeenCalledWith({ userId: 1 }, 99);
     });
   });
 });

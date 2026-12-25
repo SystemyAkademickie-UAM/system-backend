@@ -31,7 +31,6 @@ import { ShopStudentService } from '../gamification/shop-student-service';
 import { RanksService } from '../gamification/ranks-service';
 import { CreateEnrollmentCodeDto } from './dto/create-enrollment-code.dto';
 import { CreateGroupBodyDto } from './dto/create-group-body.dto';
-import { EnrollGroupBodyDto } from './dto/enroll-group-body.dto';
 import { GenerateCodeBodyDto } from './dto/generate-code-body.dto';
 import { JoinGroupQueryDto } from './dto/join-group-query.dto';
 import { UpdateEnrollmentCodeDto } from './dto/update-enrollment-code.dto';
@@ -214,20 +213,6 @@ export class GroupsController {
     @Req() req: Request,
     @Body() body: UpdateLivesConfigDto): Promise<UpdateGroupResponseBody> {
     return this.groupsService.updateLivesConfig(req, publicGroupId, body);
-  }
-
-  /**
-   * Records student enrollment in `gamification.enrollments` after invite validation (handled elsewhere).
-   * Auth is read from `maq_auth` cookie OR body `auth` field.
-   */
-  @Post(':id/enroll')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Enroll a student in a group after invite validation' })
-  enrollInGroup(
-    @Param('id', ParseIntPipe) groupId: number,
-    @Req() req: Request,
-    @Body() body: EnrollGroupBodyDto): Promise<EnrollGroupResponseBody> {
-    return this.groupsEnrollmentService.enrollStudentInGroup(req, groupId, body);
   }
 
   /**

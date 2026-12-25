@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { BacklogService } from '../backlog/backlog-service';
 import { ORGANIZATION_LOG_KIND_REMOVED_FROM_GROUP } from '../constants/organization-log-constants';
@@ -77,6 +78,7 @@ export class StudentManagementService {
     private readonly groupRepository: Repository<GroupEntity>,
     private readonly ranksService: RanksService,
     private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy,
     @Optional() private readonly organizationLogService?: OrganizationLogService,
     @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
@@ -127,43 +129,7 @@ export class StudentManagementService {
     if (!subject) {
       throw new UnauthorizedException('Not authorized');
     }
-    await this.assertGroupExists(groupId);
-
-    let authorized = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    if (!authorized && subject.organizationId != null) {
-      authorized = await this.userRolesService.userHasRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        ADMINISTRATOR_ROLE_NAME,
-      );
-    }
-    if (!authorized) {
-      const lecturerAccountId =
-        subject.organizationId != null
-          ? await this.userRolesService.findAccountIdForRoleInOrganization(
-              subject.userId,
-              subject.organizationId,
-              LECTURER_ROLE_NAME)
-          : await this.userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME);
-      if (lecturerAccountId !== null) {
-        authorized = await this.groupRepository.exist({ where: { id: groupId, teacherAccountId: lecturerAccountId } });
-      }
-    }
-    if (!authorized) {
-      const studentAccountId =
-        subject.organizationId != null
-          ? await this.userRolesService.findAccountIdForRoleInOrganization(
-              subject.userId,
-              subject.organizationId,
-              STUDENT_ROLE_NAME)
-          : await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
-      if (studentAccountId !== null) {
-        authorized = await this.enrollmentRepository.exist({ where: { groupId, studentAccountId } });
-      }
-    }
-    if (!authorized) {
-      throw new ForbiddenException('Not authorized');
-    }
+    await this.groupAccessPolicy.assertCanReadGroup(subject, groupId);
 
     const rows = await this.dataSource.query<ParticipantListItem[]>(
       `SELECT

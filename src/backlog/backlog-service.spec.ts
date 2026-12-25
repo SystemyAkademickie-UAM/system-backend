@@ -9,10 +9,17 @@ import { GroupEntity } from '../database/entities/group.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { AccountEntity } from '../database/entities/account.entity';
 import { UserEntity } from '../database/entities/user.entity';
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
 import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
-import { STUDENT_ROLE_NAME, LECTURER_ROLE_NAME } from '../constants/role-name-constants';
+import {
+  ADMINISTRATOR_ROLE_NAME,
+  LECTURER_ROLE_NAME,
+  STUDENT_ROLE_NAME,
+  SUPER_ROLE_NAME,
+} from '../constants/role-name-constants';
 
 describe('BacklogService', () => {
   let service: BacklogService;
@@ -86,6 +93,39 @@ describe('BacklogService', () => {
         {
           provide: UserRolesService,
           useValue: userRolesService,
+        },
+        {
+          provide: GroupAccessPolicy,
+          useValue: mockGroupAccessPolicy({
+            studentAccountId: jest.fn(async () => {
+              const role = await userRolesService.resolvePrimaryRoleForUser(1);
+              if (role !== STUDENT_ROLE_NAME) {
+                return null;
+              }
+              return userRolesService.findAccountIdForRole(1, STUDENT_ROLE_NAME);
+            }),
+            lecturerAccountId: jest.fn(async () => {
+              const role = await userRolesService.resolvePrimaryRoleForUser(1);
+              if (role !== LECTURER_ROLE_NAME) {
+                return null;
+              }
+              return userRolesService.findAccountIdForRole(1, LECTURER_ROLE_NAME);
+            }),
+            canManageGroup: jest.fn(async (_subject, groupId: number) => {
+              const role = await userRolesService.resolvePrimaryRoleForUser(1);
+              if (role === SUPER_ROLE_NAME) {
+                return true;
+              }
+              if (role !== LECTURER_ROLE_NAME && role !== ADMINISTRATOR_ROLE_NAME) {
+                return false;
+              }
+              const accountId = await userRolesService.findAccountIdForRole(1, role);
+              if (accountId === null) {
+                return false;
+              }
+              return groupRepository.exist({ where: { id: groupId, teacherAccountId: accountId } });
+            }),
+          }),
         },
       ],
     }).compile();

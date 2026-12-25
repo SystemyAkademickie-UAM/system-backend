@@ -4,6 +4,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource } from 'typeorm';
 
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { BacklogService } from '../backlog/backlog-service';
 import { ORGANIZATION_LOG_KIND_BADGE_REVOKED } from '../constants/organization-log-constants';
@@ -136,6 +138,18 @@ describe('StudentBadgesService.getStudentBadges', () => {
         { provide: getRepositoryToken(EarnedBadgeEntity), useValue: earnedBadgeRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
         { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+        { provide: GroupAccessPolicy, useValue: mockGroupAccessPolicy({
+          studentAccountId: jest.fn(async (subject) => {
+            if (subject.organizationId != null) {
+              return userRolesService.findAccountIdForRoleInOrganization(
+                subject.userId,
+                subject.organizationId,
+                STUDENT_ROLE_NAME,
+              );
+            }
+            return userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+          }),
+        }) },
       ],
     }).compile();
     service = module.get<StudentBadgesService>(StudentBadgesService);
@@ -297,6 +311,7 @@ describe('StudentBadgesService.toggleBadge — secret badge notifications and tr
           useValue: { findOne: jest.fn().mockResolvedValue({ id: VIEWER_ENROLLMENT_ID, groupId: GROUP_ID, studentAccountId: VIEWER_ACCOUNT_ID }) },
         },
         { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+        { provide: GroupAccessPolicy, useValue: mockGroupAccessPolicy() },
       ],
     }).compile();
     service = module.get<StudentBadgesService>(StudentBadgesService);

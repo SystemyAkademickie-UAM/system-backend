@@ -9,7 +9,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
+import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME, STUDENT_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
 import {
   EXTRA_LIFE_DEFAULT_BASE_PRICE,
@@ -73,7 +75,9 @@ export class ShopItemsService {
     @InjectRepository(EnrollmentEntity)
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     private readonly backlogService: BacklogService,
-    private readonly dataSource: DataSource) {}
+    private readonly dataSource: DataSource,
+    private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy) {}
 
   async getItemsForGroup(req: Request, groupId: number, queryAuth?: string) {
     const isLecturer = await this.assertCanReadGroupShop(req, groupId, queryAuth);
@@ -94,7 +98,7 @@ export class ShopItemsService {
 
     if (!isLecturer) {
       const subject = await this.resolveSubject(req, queryAuth);
-      const studentAccountId = await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+      const studentAccountId = await this.groupAccessPolicy.studentAccountId(subject);
       if (studentAccountId) {
         const enrollment = await this.enrollmentRepository.findOne({ where: { groupId, studentAccountId } });
         if (enrollment) {
@@ -598,62 +602,13 @@ export class ShopItemsService {
     }
   }
 
-  private async isSuperOrAdmin(subject: { userId: number; organizationId: number | null }): Promise<boolean> {
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    if (isSuper) {
-      return true;
-    }
-    if (subject.organizationId != null) {
-      return this.userRolesService.userHasRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        ADMINISTRATOR_ROLE_NAME,
-      );
-    }
-    return this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
-  }
-
   private async assertLecturerOwnsGroup(req: Request, groupId: number, queryAuth?: string): Promise<void> {
-    const subject = await this.resolveSubject(req, queryAuth);
-    if (await this.isSuperOrAdmin(subject)) {
-      return;
-    }
-    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
-    if (!isLecturer) {
-      throw new ForbiddenException('Not authorized');
-    }
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME);
-    if (lecturerAccountId === null) {
-      throw new ForbiddenException('Not authorized');
-    }
-    const group = await this.groupRepository.findOne({ where: { id: groupId }, select: ['id', 'teacherAccountId'] });
-    if (group === null || group.teacherAccountId !== lecturerAccountId) {
-      throw new ForbiddenException('Not authorized');
-    }
+    await this.groupAuthorizationService.assertLecturerOwnsGroupFromRequest(req, groupId, queryAuth);
   }
 
   private async assertCanReadGroupShop(req: Request, groupId: number, queryAuth?: string): Promise<boolean> {
     const subject = await this.resolveSubject(req, queryAuth);
-    if (await this.isSuperOrAdmin(subject)) {
-      return true;
-    }
-    await this.assertGroupExists(groupId);
-    const group = await this.groupRepository.findOne({ where: { id: groupId }, select: ['id', 'teacherAccountId'] });
-    if (group === null) {
-      throw new NotFoundException(`Group with id ${groupId} not found`);
-    }
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME);
-    if (lecturerAccountId !== null && group.teacherAccountId === lecturerAccountId) {
-      return true;
-    }
-    const studentAccountId = await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
-    if (studentAccountId === null) {
-      throw new ForbiddenException('Not authorized');
-    }
-    const isEnrolled = await this.enrollmentRepository.exist({ where: { groupId, studentAccountId } });
-    if (!isEnrolled) {
-      throw new ForbiddenException('Not authorized');
-    }
-    return false;
+    await this.groupAccessPolicy.assertCanReadGroup(subject, groupId);
+    return this.groupAccessPolicy.canManageGroup(subject, groupId);
   }
 }

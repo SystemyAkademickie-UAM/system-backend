@@ -13,6 +13,7 @@ import type { Request } from 'express';
 import { QueryFailedError, Repository } from 'typeorm';
 
 import { SessionService } from '../auth/session/session.service';
+import { GroupAuthorizationService } from './group-authorization.service';
 import {
   ENROLLMENT_CODE_GENERATED_BYTE_LENGTH,
 } from '../constants/enrollment-code-constants';
@@ -61,7 +62,8 @@ export class EnrollmentCodesService {
     @InjectRepository(EnrollmentCodeEntity)
     private readonly enrollmentCodeRepository: Repository<EnrollmentCodeEntity>,
     @InjectRepository(GroupEntity)
-    private readonly groupRepository: Repository<GroupEntity>) {}
+    private readonly groupRepository: Repository<GroupEntity>,
+    private readonly groupAuthorizationService: GroupAuthorizationService) {}
 
   async listCodesForGroup(req: Request, groupId: number, queryAuth?: string): Promise<EnrollmentCodeEntity[]> {
     await this.assertLecturerOwnsGroup(req, groupId, queryAuth);
@@ -217,44 +219,7 @@ export class EnrollmentCodesService {
   }
 
   private async assertLecturerOwnsGroup(req: Request, groupId: number, queryAuth?: string): Promise<void> {
-    const subject = await this.sessionService.resolveSubjectFromRequest(req, queryAuth);
-    if (subject === null) {
-      throw new ForbiddenException('Not authorized');
-    }
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    if (isSuper) {
-      return;
-    }
-    if (subject.organizationId != null) {
-      const isAdminInOrg = await this.userRolesService.userHasRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        ADMINISTRATOR_ROLE_NAME,
-      );
-      if (isAdminInOrg) {
-        return;
-      }
-    } else {
-      const isAdmin = await this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
-      if (isAdmin) {
-        return;
-      }
-    }
-    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
-    if (!isLecturer) {
-      throw new ForbiddenException('Not authorized');
-    }
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME);
-    if (lecturerAccountId === null) {
-      throw new ForbiddenException('Not authorized');
-    }
-    const group = await this.groupRepository.findOne({
-      where: { id: groupId },
-      select: ['id', 'teacherAccountId'],
-    });
-    if (group === null || group.teacherAccountId !== lecturerAccountId) {
-      throw new ForbiddenException('Not authorized');
-    }
+    await this.groupAuthorizationService.assertLecturerOwnsGroupFromRequest(req, groupId, queryAuth);
   }
 
   private async persistEnrollmentCode(

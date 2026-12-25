@@ -2,6 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { GROUP_API_JSON_STATUS_OK, GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import { LECTURER_ROLE_NAME, STUDENT_ROLE_NAME } from '../constants/role-name-constants';
@@ -35,6 +37,7 @@ type MockGroupRepository = {
   findOne: jest.Mock;
   exist: jest.Mock;
   update: jest.Mock;
+  manager?: { transaction: jest.Mock };
 };
 
 const mockRequest = {} as Request;
@@ -52,6 +55,7 @@ describe('GroupsService', () => {
   let groupRepository: MockGroupRepository;
   let enrollmentRepository: Record<string, jest.Mock>;
   let studentStatsRepository: Record<string, jest.Mock>;
+  let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
 
   beforeEach(async () => {
     const mockSessionService = {
@@ -97,6 +101,12 @@ describe('GroupsService', () => {
     enrollmentRepository = { find: jest.fn().mockResolvedValue([]) };
     const accountRepository = { find: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue(null) };
     studentStatsRepository = { find: jest.fn().mockResolvedValue([]), save: jest.fn().mockResolvedValue([]) };
+    groupAccessPolicy = mockGroupAccessPolicy({
+      lecturerAccountId: jest.fn(async (subject: SessionSubject) =>
+        userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME)),
+      studentAccountId: jest.fn(async (subject: SessionSubject) =>
+        userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME)),
+    });
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GroupsService,
@@ -109,6 +119,7 @@ describe('GroupsService', () => {
         { provide: getRepositoryToken(AccountEntity), useValue: accountRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
         { provide: getRepositoryToken(StudentStatsEntity), useValue: studentStatsRepository },
+        { provide: GroupAccessPolicy, useValue: groupAccessPolicy },
       ],
     }).compile();
     service = module.get<GroupsService>(GroupsService);
@@ -606,6 +617,44 @@ describe('GroupsService', () => {
           group: { startingLives: 5 }
         })
       ).rejects.toThrow('startingLives must not exceed lives (max cap)');
+    });
+  });
+
+  describe('updateGroupMembersManage', () => {
+    it('rejects a teacherAccountId that is not a lecturer in the group organization', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      groupRepository.findOne.mockResolvedValue({ id: 1, teacherAccountId: 10 });
+      groupAccessPolicy.assertCanManageGroup.mockResolvedValue(10);
+      groupAccessPolicy.groupOrganizationId.mockResolvedValue(1);
+      const manager = {
+        findOne: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
+      };
+      groupRepository.manager = {
+        transaction: jest.fn(async (cb: (m: typeof manager) => Promise<unknown>) => cb(manager)),
+      };
+
+      await expect(
+        service.updateGroupMembersManage(mockRequest, 100001, { teacherAccountId: 99 }),
+      ).rejects.toThrow('teacherAccountId must be a lecturer in this organization');
+    });
+
+    it('rejects addStudentAccountIds that are not students in the group organization', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      groupRepository.findOne.mockResolvedValue({ id: 1, teacherAccountId: 10 });
+      groupAccessPolicy.assertCanManageGroup.mockResolvedValue(10);
+      groupAccessPolicy.groupOrganizationId.mockResolvedValue(1);
+      const manager = {
+        findOne: jest.fn().mockResolvedValue(null),
+        update: jest.fn(),
+      };
+      groupRepository.manager = {
+        transaction: jest.fn(async (cb: (m: typeof manager) => Promise<unknown>) => cb(manager)),
+      };
+
+      await expect(
+        service.updateGroupMembersManage(mockRequest, 100001, { addStudentAccountIds: [55] }),
+      ).rejects.toThrow('addStudentAccountIds must be students in this organization');
     });
   });
 });

@@ -1,4 +1,4 @@
-import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, Entity, Index, PrimaryGeneratedColumn, Unique } from 'typeorm';
 
 import { ANALYTICS_SCHEMA } from '../../constants/database-schema-constants';
 
@@ -7,6 +7,7 @@ import { ANALYTICS_SCHEMA } from '../../constants/database-schema-constants';
  */
 @Entity({ schema: ANALYTICS_SCHEMA, name: 'activity_backlog' })
 @Index('idx_activity_backlog_group_account', ['groupId', 'accountId'])
+@Unique('uq_activity_backlog_group_account_activity', ['groupId', 'accountId', 'activityId'])
 export class ActivityBacklogEntity {
   @PrimaryGeneratedColumn()
   id: number;
