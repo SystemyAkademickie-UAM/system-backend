@@ -12,6 +12,7 @@ import { CounterModule } from './counter/counter-module';
 import { DatabaseModule } from './database/database-module';
 import { LoginModule } from './auth/login/login-module';
 import { DriveModule } from './drive/drive-module';
+import { GroupAttachmentsModule } from './group-attachments/group-attachments-module';
 import { GamificationModule } from './gamification/gamification-module';
 import { StudentProfileModule } from './student-profile/student-profile-module';
 import { GroupsModule } from './groups/groups-module';
@@ -57,6 +58,7 @@ import { RankingModule } from './ranking/ranking.module';
     StagesModule,
     ActivitiesModule,
     DriveModule,
+    GroupAttachmentsModule,
     StudentProfileModule,
     StudentManagementModule,
     ProfileModule,

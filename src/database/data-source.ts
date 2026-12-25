@@ -8,6 +8,7 @@ import { AvatarEntity } from './entities/avatar.entity';
 import { BadgeEntity } from './entities/badge.entity';
 import { BadgeTierEntity } from './entities/badge-tier.entity';
 import { DriveEntity } from './entities/drive.entity';
+import { GroupAttachmentEntity } from './entities/group-attachment.entity';
 import { EnrollmentEntity } from './entities/enrollment.entity';
 import { GroupEntity } from './entities/group.entity';
 import { OrganizationEntity } from './entities/organization.entity';
@@ -62,6 +63,7 @@ export default new DataSource({
     GroupEntity,
     EnrollmentEntity,
     DriveEntity,
+    GroupAttachmentEntity,
     BadgeEntity,
     BadgeTierEntity,
     RankEntity,
