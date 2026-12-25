@@ -563,7 +563,10 @@ export class StudentManagementController {
       publicGroupId,
       lang,
       download,
-      (model) => this.groupGamificationReportService.renderShopCsv(model as GroupShopReport),
+      (model) => this.groupGamificationReportService.renderShopCsv(
+        model as GroupShopReport,
+        lang ?? ReportLang.Pl,
+      ),
     );
   }
 
