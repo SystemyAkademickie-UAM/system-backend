@@ -228,6 +228,84 @@ describe('ReportPdfService', () => {
     expect(String(footer(1, 1).text)).toContain('Strona 1');
   });
 
+  it('keeps Statystyki grupy with all three KPI rows in one unbreakable stack', () => {
+    const document = buildReportDocument({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: emptyReport(GENERATED_AT),
+      statistics: statisticsFixture({ livesEnabled: false }),
+    });
+    const content = document.content as PdfDocNode[];
+    const statsBlock = content.find((node) => (
+      node.unbreakable === true
+      && Array.isArray(node.stack)
+      && collectPdfText(node).includes('Statystyki grupy')
+    ));
+    expect(statsBlock).toBeDefined();
+    const statsText = collectPdfText(statsBlock);
+    expect(statsText).toContain('Zapisani');
+    expect(statsText).toContain('Zdobyte');
+    expect(statsText).toContain('Odznaki');
+    expect(statsText).toContain('Średni % zaliczeń');
+    const kpiRows = (statsBlock?.stack ?? []).filter(isKpiRowNode);
+    expect(kpiRows).toHaveLength(3);
+    for (const row of kpiRows) {
+      expect(row.unbreakable).toBe(true);
+      expect(Array.isArray(row.stack)).toBe(true);
+      expect(row.columns).toBeUndefined();
+    }
+  });
+
+  it('wraps every KPI row, including Życia, in an unbreakable stack', () => {
+    const document = buildReportDocument({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: emptyReport(GENERATED_AT),
+      statistics: statisticsFixture({ livesEnabled: false }),
+    });
+    const kpiRows = collectKpiRows(document.content);
+    expect(kpiRows.length).toBeGreaterThanOrEqual(4);
+    for (const row of kpiRows) {
+      expect(row.unbreakable).toBe(true);
+      expect(Array.isArray(row.stack)).toBe(true);
+      expect(row.columns).toBeUndefined();
+    }
+    const livesRow = kpiRows.find((row) => collectPdfText(row).includes('Życia włączone'));
+    expect(livesRow).toBeDefined();
+  });
+
+  it('keeps all four Życia KPI cells when lives are disabled', () => {
+    const document = buildReportDocument({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: emptyReport(GENERATED_AT),
+      statistics: statisticsFixture({ livesEnabled: false }),
+    });
+    const text = collectPdfText(document.content);
+    expect(text).toContain('Życia włączone');
+    expect(text).toContain('nie');
+    expect(text).toContain('Średnie życia');
+    expect(text).toContain('Zero żyć');
+    expect(text).toContain('Kupione extrażycia');
+  });
+
+  it('keeps the Odznaki subheading with its tier table', () => {
+    const document = buildReportDocument({
+      type: 'gamification',
+      lang: ReportLang.Pl,
+      model: emptyReport(GENERATED_AT),
+      statistics: statisticsFixture({ livesEnabled: false }),
+    });
+    const content = document.content as PdfDocNode[];
+    const badgesBlock = content.find((node) => (
+      node.unbreakable === true
+      && Array.isArray(node.stack)
+      && collectPdfText(node).includes('Odznaki')
+      && collectPdfText(node).includes('Poziom')
+    ));
+    expect(badgesBlock).toBeDefined();
+  });
+
   it('renders a portrait participant PDF and the other report types', async () => {
     const participant = await service.render({
       type: REPORT_TYPE_PARTICIPANT,
@@ -363,6 +441,119 @@ function mediaBox(buffer: Buffer): { width: number; height: number } {
   }
   const numbers = match[1].trim().split(/\s+/).map(Number);
   return { width: numbers[2] ?? 0, height: numbers[3] ?? 0 };
+}
+
+type PdfDocNode = {
+  text?: unknown;
+  unbreakable?: unknown;
+  stack?: PdfDocNode[];
+  columns?: unknown;
+  table?: unknown;
+};
+
+function collectPdfText(node: unknown): string {
+  if (typeof node === 'string') {
+    return node;
+  }
+  if (Array.isArray(node)) {
+    return node.map((item) => collectPdfText(item)).join(' ');
+  }
+  if (node === null || typeof node !== 'object') {
+    return '';
+  }
+  return Object.values(node as Record<string, unknown>)
+    .map((part) => collectPdfText(part))
+    .join(' ');
+}
+
+function isKpiRowNode(node: PdfDocNode): boolean {
+  if (node.unbreakable !== true || !Array.isArray(node.stack) || node.stack.length !== 1) {
+    return false;
+  }
+  const inner = node.stack[0];
+  return inner !== undefined && Array.isArray(inner.columns);
+}
+
+function collectKpiRows(node: unknown, found: PdfDocNode[] = []): PdfDocNode[] {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectKpiRows(item, found);
+    }
+    return found;
+  }
+  if (node === null || typeof node !== 'object') {
+    return found;
+  }
+  const record = node as PdfDocNode;
+  if (isKpiRowNode(record)) {
+    found.push(record);
+  }
+  collectKpiRows(record.stack, found);
+  collectKpiRows(record.columns, found);
+  return found;
+}
+
+function statisticsFixture(options: { livesEnabled: boolean }) {
+  return {
+    groupId: 100007,
+    generatedAt: GENERATED_AT,
+    currencyMeta: { name: 'Marchewki', emoji: null },
+    members: { enrolledStudents: 2, activeLast7Days: 1, activeLast30Days: 2, postsPublished: 0 },
+    currency: {
+      totalEarned: 9,
+      totalCurrentBalance: 3,
+      totalSpent: 0,
+      averageEarned: 4.5,
+      averageBalance: 1.5,
+      medianEarned: 4.5,
+      maxCurrentBalance: 3,
+      maxTotalEarned: 9,
+    },
+    badges: {
+      totalAvailable: 1,
+      totalEarned: 1,
+      uniqueBadgesEarned: 1,
+      studentsWithBadge: 1,
+      averagePerStudent: 0.5,
+      maxEarnedBySingleStudent: 1,
+      byTier: [{
+        tierId: 1,
+        tierName: 'Zwykłe',
+        defaultKey: 'common',
+        color: null,
+        availableCount: 1,
+        earnedCount: 1,
+      }],
+      mostPopular: [],
+    },
+    shop: {
+      publishedItems: 1,
+      totalPurchased: 1,
+      totalUsed: 0,
+      currentlyHeldInInventories: 1,
+      totalCurrencySpent: 12,
+      mostPopularItems: [],
+    },
+    activities: {
+      totalStages: 1,
+      totalActivities: 15,
+      totalCompletions: 1,
+      averageCompletionRatePercent: 3.3,
+      maxCompletedBySingleStudent: 1,
+      stageBreakdown: [],
+    },
+    ranks: { totalRanks: 0, assignedStudents: 1, distribution: [] },
+    lives: {
+      enabled: options.livesEnabled,
+      label: 'Hearts',
+      maxLives: 3,
+      startingLives: 3,
+      averageLives: 0,
+      studentsWithFullLives: 0,
+      studentsWithZeroLives: 0,
+      extraLivesPurchased: 0,
+    },
+  };
 }
 
 function emptyReport(generatedAt: string): GroupGamificationReport {
