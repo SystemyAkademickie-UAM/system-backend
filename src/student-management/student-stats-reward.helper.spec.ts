@@ -50,7 +50,7 @@ describe('student-stats-reward.helper', () => {
     expect(stats.totalEarned).toBe(12);
   });
 
-  it('applyBadgeRevokeDelta reduces currency but not totalEarned', async () => {
+  it('applyBadgeRevokeDelta reduces currency and totalEarned', async () => {
     const stats = {
       enrollmentId: 3,
       currency: 30,
@@ -60,8 +60,8 @@ describe('student-stats-reward.helper', () => {
     const queryRunner = createQueryRunner(stats);
     await applyBadgeRevokeDelta(queryRunner, ranksService, 3, 4, 10);
     expect(stats.currency).toBe(20);
-    expect(stats.totalEarned).toBe(50);
-    expect(ranksService.calculateRankForPoints).toHaveBeenCalledWith(4, 50);
+    expect(stats.totalEarned).toBe(40);
+    expect(ranksService.calculateRankForPoints).toHaveBeenCalledWith(4, 40);
   });
 
   it('ensureStudentStatsRow creates a row when missing', async () => {

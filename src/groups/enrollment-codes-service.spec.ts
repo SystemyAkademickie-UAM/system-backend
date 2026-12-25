@@ -3,6 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { QueryFailedError } from 'typeorm';
 
 import { SessionService } from '../auth/session/session.service';
+import { GroupAuthorizationService } from './group-authorization.service';
 import { EnrollmentCodeEntity } from '../database/entities/enrollment-code.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
@@ -23,6 +24,7 @@ describe('EnrollmentCodesService', () => {
         { provide: UserRolesService, useValue: {} },
         { provide: getRepositoryToken(EnrollmentCodeEntity), useValue: {} },
         { provide: getRepositoryToken(GroupEntity), useValue: {} },
+        { provide: GroupAuthorizationService, useValue: { assertLecturerOwnsGroupFromRequest: jest.fn() } },
       ],
     }).compile();
     service = module.get(EnrollmentCodesService);
@@ -105,6 +107,7 @@ describe('EnrollmentCodesService', () => {
           useValue: { createQueryBuilder },
         },
         { provide: getRepositoryToken(GroupEntity), useValue: {} },
+        { provide: GroupAuthorizationService, useValue: { assertLecturerOwnsGroupFromRequest: jest.fn() } },
       ],
     }).compile();
     const incrementService = module.get(EnrollmentCodesService);
@@ -151,6 +154,7 @@ describe('EnrollmentCodesService', () => {
           provide: getRepositoryToken(GroupEntity),
           useValue: { findOne: jest.fn().mockResolvedValue({ id: 1, teacherAccountId: 10 }) },
         },
+        { provide: GroupAuthorizationService, useValue: { assertLecturerOwnsGroupFromRequest: jest.fn().mockResolvedValue(10) } },
       ],
     }).compile();
     const createService = module.get(EnrollmentCodesService);

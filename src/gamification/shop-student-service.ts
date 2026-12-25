@@ -12,15 +12,17 @@ import { EarnedItemEntity } from '../database/entities/earned-item.entity';
 import { BacklogEntity } from '../database/entities/backlog.entity';
 import { InventoryHistoryItemDto } from './dto/inventory-history.dto';
 import { BacklogService } from '../backlog/backlog-service';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
-import { UserRolesService } from '../user-roles/user-roles-service';
-import { STUDENT_ROLE_NAME, LECTURER_ROLE_NAME, ADMINISTRATOR_ROLE_NAME, SUPER_ROLE_NAME } from '../constants/role-name-constants';
+import { STUDENT_ROLE_NAME } from '../constants/role-name-constants';
+import { AccountEntity } from '../database/entities/account.entity';
 
 import { ShopListingBadgePromotionEntity } from '../database/entities/shop-listing-badge-promotion.entity';
 import { ShopListingRankPromotionEntity } from '../database/entities/shop-listing-rank-promotion.entity';
 import { BadgeEntity } from '../database/entities/badge.entity';
 import { RankEntity } from '../database/entities/rank.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
+import { parseBacklogPayload } from '../backlog/backlog-payload';
 import { DiscountCalculator } from './discount-calculator';
 
 /** Row lock held for the whole shop transaction (balance, stock, owned quantity). */
@@ -39,9 +41,11 @@ export class ShopStudentService {
     private readonly earnedItemRepository: Repository<EarnedItemEntity>,
     private readonly backlogService: BacklogService,
     private readonly sessionService: SessionService,
-    private readonly userRolesService: UserRolesService) {}
+    private readonly groupAccessPolicy: GroupAccessPolicy,
+    @InjectRepository(AccountEntity)
+    private readonly accountRepository: Repository<AccountEntity>) {}
 
-  private async getStudentAccountId(req: Request, authHeader?: string): Promise<number> {
+  private async getStudentAccountId(req: Request, internalGroupId: number): Promise<number> {
     const subject = await this.sessionService.resolveSubjectFromRequest(req);
     if (!subject) {
       throw new ForbiddenException('Unauthorized');
@@ -50,21 +54,23 @@ export class ShopStudentService {
     if (impersonated) {
       const impersonatedId = parseInt(String(impersonated), 10);
       if (Number.isFinite(impersonatedId)) {
-        const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-        const isAdmin =
-          subject.organizationId != null
-            ? await this.userRolesService.userHasRoleInOrganization(
-                subject.userId,
-                subject.organizationId,
-                ADMINISTRATOR_ROLE_NAME,
-              )
-            : await this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
-        if (isSuper || isAdmin) {
-          return impersonatedId;
+        await this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
+        const groupOrgId = await this.groupAccessPolicy.groupOrganizationId(internalGroupId);
+        const impersonatedAccount = await this.accountRepository.findOne({
+          where: { id: impersonatedId, role: STUDENT_ROLE_NAME },
+          select: ['id', 'organizationId'],
+        });
+        if (
+          impersonatedAccount === null ||
+          groupOrgId === null ||
+          impersonatedAccount.organizationId !== groupOrgId
+        ) {
+          throw new ForbiddenException('Not authorized');
         }
+        return impersonatedId;
       }
     }
-    const studentAccountId = await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+    const studentAccountId = await this.groupAccessPolicy.studentAccountId(subject);
     if (!studentAccountId) {
       throw new ForbiddenException('Forbidden: Student account not found. You must be a student to use the shop.');
     }
@@ -76,7 +82,7 @@ export class ShopStudentService {
     internalGroupId: number,
     itemId: number,
     authHeader?: string): Promise<{ success: boolean; message?: string }> {
-    const studentAccountId = await this.getStudentAccountId(req);
+    const studentAccountId = await this.getStudentAccountId(req, internalGroupId);
 
     return this.dataSource.transaction(async (manager) => {
       // 1. Sprawdzenie czy sklep jest otwarty
@@ -88,6 +94,9 @@ export class ShopStudentService {
       }
       const isShopOpen = group.shopOpen === true || (group.shopOpen as unknown) === 't' || (group.shopOpen as unknown) === 1;
       if (!isShopOpen) {
+        throw new ForbiddenException('Sklep grupy jest obecnie zamknięty.');
+      }
+      if (group.shopOpensAt != null && new Date(group.shopOpensAt).getTime() > Date.now()) {
         throw new ForbiddenException('Sklep grupy jest obecnie zamknięty.');
       }
 
@@ -189,7 +198,14 @@ export class ShopStudentService {
       const currentOwnedQuantity = earnedItem ? earnedItem.quantity : 0;
 
       if (!isExtraLife && listing.perStudentLimit !== null && listing.perStudentLimit !== undefined) {
-        if (currentOwnedQuantity >= listing.perStudentLimit) {
+        const purchaseRows = await manager.find(BacklogEntity, {
+          where: { groupId: internalGroupId, accountId: studentAccountId, type: 'SHOP_PURCHASE' },
+        });
+        const lifetimePurchases = purchaseRows.filter((row) => {
+          const payload = parseBacklogPayload(row.value);
+          return payload.itemId === item.id;
+        }).length;
+        if (lifetimePurchases >= listing.perStudentLimit) {
           throw new BadRequestException(`Osiągnięto limit zakupu tego przedmiotu na studenta (${listing.perStudentLimit}).`);
         }
       }
@@ -250,7 +266,7 @@ export class ShopStudentService {
     req: Request,
     internalGroupId: number,
     authHeader?: string): Promise<any[]> {
-    const studentAccountId = await this.getStudentAccountId(req);
+    const studentAccountId = await this.getStudentAccountId(req, internalGroupId);
 
     const enrollment = await this.enrollmentRepository.findOne({
       where: { groupId: internalGroupId, studentAccountId },
@@ -279,13 +295,7 @@ export class ShopStudentService {
       throw new ForbiddenException('Unauthorized');
     }
 
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      LECTURER_ROLE_NAME,
-    );
-    if (!lecturerAccountId) {
-      throw new ForbiddenException('Forbidden: lecturer access required');
-    }
+    await this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
 
     const enrollment = await this.enrollmentRepository.findOne({
       where: { groupId: internalGroupId, studentAccountId },
@@ -341,7 +351,7 @@ export class ShopStudentService {
     req: Request,
     internalGroupId: number,
     authHeader?: string): Promise<InventoryHistoryItemDto[]> {
-    const studentAccountId = await this.getStudentAccountId(req);
+    const studentAccountId = await this.getStudentAccountId(req, internalGroupId);
 
     const enrollment = await this.enrollmentRepository.findOne({
       where: { groupId: internalGroupId, studentAccountId },
@@ -362,13 +372,7 @@ export class ShopStudentService {
       throw new ForbiddenException('Unauthorized');
     }
 
-    const lecturerAccountId = await this.userRolesService.findAccountIdForRole(
-      subject.userId,
-      LECTURER_ROLE_NAME,
-    );
-    if (!lecturerAccountId) {
-      throw new ForbiddenException('Forbidden: lecturer access required');
-    }
+    await this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
 
     const enrollment = await this.enrollmentRepository.findOne({
       where: { groupId: internalGroupId, studentAccountId },
@@ -385,7 +389,7 @@ export class ShopStudentService {
     internalGroupId: number,
     itemId: number,
     authHeader?: string): Promise<{ success: boolean; message?: string }> {
-    const studentAccountId = await this.getStudentAccountId(req);
+    const studentAccountId = await this.getStudentAccountId(req, internalGroupId);
 
     return this.dataSource.transaction(async (manager) => {
       const enrollment = await manager.findOne(EnrollmentEntity, {
@@ -469,7 +473,7 @@ export class ShopStudentService {
     internalGroupId: number,
     itemId: number,
   ): Promise<{ success: boolean; message?: string }> {
-    const studentAccountId = await this.getStudentAccountId(req);
+    const studentAccountId = await this.getStudentAccountId(req, internalGroupId);
     return this.dataSource.transaction(async (manager) => {
       const enrollment = await manager.findOne(EnrollmentEntity, {
         where: { groupId: internalGroupId, studentAccountId },
@@ -502,23 +506,11 @@ export class ShopStudentService {
     if (!subject) {
       throw new ForbiddenException('Unauthorized');
     }
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    const isAdmin =
-      subject.organizationId != null
-        ? await this.userRolesService.userHasRoleInOrganization(
-            subject.userId,
-            subject.organizationId,
-            ADMINISTRATOR_ROLE_NAME,
-          )
-        : await this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
-    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
-    if (!isSuper && !isAdmin && !isLecturer) {
-      throw new ForbiddenException('Not authorized');
-    }
+    await this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
 
     const backlogRepo = this.dataSource.getRepository(BacklogEntity);
     const record = await backlogRepo.findOne({
-      where: { id: historyId, groupId: internalGroupId },
+      where: { id: historyId, groupId: internalGroupId, type: 'ITEM_USED' },
     });
     if (!record) {
       throw new NotFoundException('Record not found');

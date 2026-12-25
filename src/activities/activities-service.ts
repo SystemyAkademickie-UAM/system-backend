@@ -1,7 +1,7 @@
 import { Injectable, Logger, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 
 import { SessionService } from '../auth/session/session.service';
 import {
@@ -20,6 +20,7 @@ import { ActivityEntity } from '../database/entities/activity.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { StageEntity } from '../database/entities/stage.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { parseActivityRequest, type ParsedActivityRequest } from './activity-request-parser';
 
@@ -56,7 +57,8 @@ export class ActivitiesService {
     private readonly groupRepository: Repository<GroupEntity>,
     @InjectRepository(ActivityBacklogEntity)
     private readonly activityBacklogRepository: Repository<ActivityBacklogEntity>,
-    private readonly groupAuthorizationService: GroupAuthorizationService) {}
+    private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy) {}
 
   async handleActivity(req: Request, body: unknown): Promise<ActivityResponseBody> {
     const parsed = parseActivityRequest(body);
@@ -104,7 +106,7 @@ export class ActivitiesService {
       return { statusCode: ACTIVITY_API_JSON_STATUS_OK, method: 'post', activity: ACTIVITY_RESPONSE_STAGE_NOT_FOUND_ID };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, stage.groupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, stage.groupId);
       const entity = this.activityRepository.create({
         stageId: body.stageId,
         name: body.name.trim(),
@@ -147,7 +149,7 @@ export class ActivitiesService {
       return { statusCode: ACTIVITY_API_JSON_STATUS_OK, method: 'modify', activity: ACTIVITY_RESPONSE_NOT_FOUND_ID };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, stage.groupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, stage.groupId);
       if (body.stageId !== undefined && body.stageId !== existing.stageId) {
         const destinationStage = await this.stageRepository.findOne({
           where: { id: body.stageId },
@@ -160,7 +162,7 @@ export class ActivitiesService {
             activity: ACTIVITY_RESPONSE_STAGE_NOT_FOUND_ID,
           };
         }
-        await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, destinationStage.groupId);
+        await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, destinationStage.groupId);
       }
       if (body.name !== undefined) {
         existing.name = body.name.trim();
@@ -234,7 +236,7 @@ export class ActivitiesService {
       };
     }
     try {
-      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject.userId, stage.groupId);
+      await this.groupAuthorizationService.assertLecturerOwnsGroup(subject, stage.groupId);
     } catch (err) {
       if (err instanceof ForbiddenException) {
         return {
@@ -273,26 +275,58 @@ export class ActivitiesService {
     if (!subject) {
       return { statusCode: ACTIVITY_API_JSON_STATUS_FORBIDDEN, method: 'retrieve', activity: ACTIVITY_RESPONSE_NOT_AUTHORIZED_ID };
     }
-    const isLecturer = await this.userRolesService.userHasRole(subject.userId, LECTURER_ROLE_NAME);
+    if (!body.stageId && !body.activityId) {
+      return {
+        statusCode: ACTIVITY_API_JSON_STATUS_FORBIDDEN,
+        method: 'retrieve',
+        activity: ACTIVITY_RESPONSE_NOT_AUTHORIZED_ID,
+      };
+    }
     try {
+      let stageId = body.stageId ?? null;
+      if (stageId == null && body.activityId) {
+        const activityForAccess = await this.activityRepository.findOne({
+          where: { id: body.activityId },
+          select: ['id', 'stageId'],
+        });
+        stageId = activityForAccess?.stageId ?? null;
+      }
+      if (stageId == null) {
+        return { statusCode: ACTIVITY_API_JSON_STATUS_OK, method: 'retrieve', activity: 0, activities: [] };
+      }
+      const stage = await this.stageRepository.findOne({
+        where: { id: stageId },
+        select: ['id', 'groupId', 'visibilityStatus'],
+      });
+      if (!stage) {
+        return { statusCode: ACTIVITY_API_JSON_STATUS_OK, method: 'retrieve', activity: 0, activities: [] };
+      }
+      try {
+        await this.groupAccessPolicy.assertCanReadGroup(subject, stage.groupId);
+      } catch (err) {
+        if (err instanceof ForbiddenException) {
+          return {
+            statusCode: ACTIVITY_API_JSON_STATUS_FORBIDDEN,
+            method: 'retrieve',
+            activity: ACTIVITY_RESPONSE_NOT_AUTHORIZED_ID,
+          };
+        }
+        throw err;
+      }
+      const canManageGroup = await this.groupAccessPolicy.canManageGroup(subject, stage.groupId);
       let activities: ActivityEntity[];
       if (body.stageId) {
         activities = await this.activityRepository.find({ where: { stageId: body.stageId }, order: { id: 'ASC' } });
-      } else if (body.activityId) {
+      } else {
         const single = await this.activityRepository.findOne({ where: { id: body.activityId } });
         activities = single ? [single] : [];
-      } else {
-        activities = await this.activityRepository.find({ order: { id: 'ASC' } });
       }
-
-      if (!isLecturer && activities.length > 0) {
-        const stageIds = [...new Set(activities.map(a => a.stageId))];
-        const stages = await this.stageRepository.find({
-          where: { id: In(stageIds) },
-        });
-        
-        const visibleStageIds = new Set(stages.filter(s => s.visibilityStatus !== 0).map(s => s.id));
-        activities = activities.filter(a => visibleStageIds.has(a.stageId) && a.isVisible !== false);
+      if (!canManageGroup) {
+        if (stage.visibilityStatus === 0) {
+          activities = [];
+        } else {
+          activities = activities.filter((activity) => activity.isVisible !== false);
+        }
       }
 
       const countsMap = new Map<number, number>();

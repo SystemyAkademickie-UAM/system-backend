@@ -4,6 +4,8 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource } from 'typeorm';
 
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { BacklogService } from '../backlog/backlog-service';
 import { LECTURER_ROLE_NAME, STUDENT_ROLE_NAME } from '../constants/role-name-constants';
@@ -30,6 +32,7 @@ describe('StudentManagementService', () => {
   let dataSource: { query: jest.Mock; createQueryRunner: jest.Mock };
   let ranksService: { calculateRankForPoints: jest.Mock };
   let groupAuthorizationService: { assertLecturerOwnsGroupFromRequest: jest.Mock };
+  let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
   let mockQueryRunner: {
     connect: jest.Mock;
     startTransaction: jest.Mock;
@@ -75,6 +78,7 @@ describe('StudentManagementService', () => {
     groupAuthorizationService = {
       assertLecturerOwnsGroupFromRequest: jest.fn().mockResolvedValue(10),
     };
+    groupAccessPolicy = mockGroupAccessPolicy();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -93,6 +97,7 @@ describe('StudentManagementService', () => {
         { provide: DataSource, useValue: dataSource },
         { provide: RanksService, useValue: ranksService },
         { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+        { provide: GroupAccessPolicy, useValue: groupAccessPolicy },
         { provide: getRepositoryToken(GroupEntity), useValue: groupRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
         { provide: getRepositoryToken(StudentStatsEntity), useValue: studentStatsRepository },
@@ -113,19 +118,14 @@ describe('StudentManagementService', () => {
 
     it('should throw ForbiddenException when caller is neither owner nor enrolled', async () => {
       sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
-      userRolesService.findAccountIdForRole.mockResolvedValue(null);
-      userRolesService.findAccountIdForRoleInOrganization.mockResolvedValue(null);
-      enrollmentRepository.exist.mockResolvedValue(false);
+      groupAccessPolicy.assertCanReadGroup.mockRejectedValue(new ForbiddenException('Not authorized'));
 
       await expect(service.getParticipants(mockRequest, groupId)).rejects.toThrow(ForbiddenException);
     });
 
     it('should return participant rows for enrolled student', async () => {
       sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
-      userRolesService.findAccountIdForRoleInOrganization.mockImplementation(async (_userId, _orgId, role) =>
-        role === STUDENT_ROLE_NAME ? 20 : null,
-      );
-      enrollmentRepository.exist.mockResolvedValue(true);
+      groupAccessPolicy.assertCanReadGroup.mockResolvedValue(undefined);
       dataSource.query.mockResolvedValue([
         { accountId: 20, nickname: 'hero', avatarUrl: null, name: 'Jan', surname: 'Kowalski', rankId: 1, totalEarned: 100, autoRankEnabled: true },
       ]);
@@ -313,6 +313,7 @@ describe('StudentManagementService', () => {
           { provide: DataSource, useValue: dataSource },
           { provide: RanksService, useValue: ranksService },
           { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+          { provide: GroupAccessPolicy, useValue: mockGroupAccessPolicy() },
           { provide: getRepositoryToken(GroupEntity), useValue: { ...groupRepository, findOne: jest.fn().mockResolvedValue({ id: groupId, lives: 5 }) } },
           { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
           { provide: getRepositoryToken(StudentStatsEntity), useValue: studentStatsRepository },
@@ -353,6 +354,7 @@ describe('StudentManagementService', () => {
           { provide: DataSource, useValue: dataSource },
           { provide: RanksService, useValue: ranksService },
           { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+          { provide: GroupAccessPolicy, useValue: mockGroupAccessPolicy() },
           { provide: getRepositoryToken(GroupEntity), useValue: { exist: jest.fn().mockResolvedValue(true), findOne: jest.fn().mockResolvedValue({ id: groupId, lives: null }) } },
           { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
           { provide: getRepositoryToken(StudentStatsEntity), useValue: studentStatsRepository },
@@ -392,6 +394,7 @@ describe('StudentManagementService', () => {
           { provide: DataSource, useValue: dataSource },
           { provide: RanksService, useValue: ranksService },
           { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+          { provide: GroupAccessPolicy, useValue: mockGroupAccessPolicy() },
           { provide: getRepositoryToken(GroupEntity), useValue: { exist: jest.fn().mockResolvedValue(true), findOne: jest.fn().mockResolvedValue({ id: groupId, lives: null }) } },
           { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
           { provide: getRepositoryToken(StudentStatsEntity), useValue: studentStatsRepository },

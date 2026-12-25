@@ -45,5 +45,8 @@ export function readConfiguredCorsOrigins(env: NodeJS.ProcessEnv = process.env):
   if (corsOriginEnv !== undefined && corsOriginEnv.trim() !== '') {
     return corsOriginEnv.split(',').map((origin) => origin.trim()).filter((origin) => origin !== '');
   }
+  if (env.NODE_ENV === 'production') {
+    throw new Error('CORS_ORIGIN is required in production');
+  }
   return [...DEFAULT_CORS_ORIGINS];
 }

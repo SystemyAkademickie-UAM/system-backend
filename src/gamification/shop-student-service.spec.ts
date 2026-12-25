@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import type { Request } from 'express';
 
 import { ShopStudentService } from './shop-student-service';
+import { BacklogEntity } from '../database/entities/backlog.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { EarnedItemEntity } from '../database/entities/earned-item.entity';
@@ -11,13 +12,15 @@ import { ItemEntity } from '../database/entities/item.entity';
 import { ShopListingEntity } from '../database/entities/shop-listing.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import { BacklogService } from '../backlog/backlog-service';
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
-import { UserRolesService } from '../user-roles/user-roles-service';
+import { AccountEntity } from '../database/entities/account.entity';
 
 describe('ShopStudentService', () => {
   let service: ShopStudentService;
   let sessionService: jest.Mocked<SessionService>;
-  let userRolesService: jest.Mocked<UserRolesService>;
+  let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
   let backlogService: { logEvent: jest.Mock };
   let manager: Record<string, jest.Mock>;
 
@@ -52,22 +55,22 @@ describe('ShopStudentService', () => {
           provide: SessionService,
           useValue: { resolveSubjectFromRequest: jest.fn() },
         },
-        {
-          provide: UserRolesService,
-          useValue: { findAccountIdForRole: jest.fn() },
-        },
+        { provide: GroupAccessPolicy, useValue: mockGroupAccessPolicy({
+          studentAccountId: jest.fn().mockResolvedValue(100),
+        }) },
+        { provide: getRepositoryToken(AccountEntity), useValue: { findOne: jest.fn() } },
       ],
     }).compile();
 
     service = module.get<ShopStudentService>(ShopStudentService);
     sessionService = module.get(SessionService);
-    userRolesService = module.get(UserRolesService);
+    groupAccessPolicy = module.get(GroupAccessPolicy);
   });
 
   describe('buyItem — extra life', () => {
     beforeEach(() => {
       sessionService.resolveSubjectFromRequest.mockResolvedValue({ userId: 1, sessionId: 1, activeRole: null, organizationId: 1 });
-      userRolesService.findAccountIdForRole.mockResolvedValue(100);
+      groupAccessPolicy.studentAccountId.mockResolvedValue(100);
     });
 
     it('should throw BadRequestException when currentLives >= maxLives', async () => {
@@ -135,6 +138,59 @@ describe('ShopStudentService', () => {
       expect(result).toEqual({ success: true, message: 'Item purchased successfully' });
       expect(statsObj.lives).toBe(100);
     });
+
+    it('rejects purchase when shopOpensAt is in the future', async () => {
+      manager.findOne.mockImplementation(async (entity) => {
+        if (entity === GroupEntity) {
+          return {
+            id: 1,
+            shopOpen: true,
+            shopOpensAt: new Date(Date.now() + 60_000),
+          };
+        }
+        return null;
+      });
+
+      await expect(service.buyItem(mockRequest, 1, 10)).rejects.toThrow(
+        'Sklep grupy jest obecnie zamknięty.',
+      );
+    });
+  });
+
+  describe('buyItem — perStudentLimit', () => {
+    beforeEach(() => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({
+        userId: 1,
+        sessionId: 1,
+        activeRole: null,
+        organizationId: 1,
+      });
+      groupAccessPolicy.studentAccountId.mockResolvedValue(100);
+    });
+
+    it('counts lifetime SHOP_PURCHASE rows instead of current inventory quantity', async () => {
+      manager.findOne.mockImplementation(async (entity) => {
+        if (entity === GroupEntity) return { id: 1, shopOpen: true, shopOpensAt: null };
+        if (entity === ItemEntity) return { id: 10, name: 'Hat', isExtraLife: false, groupId: 1 };
+        if (entity === ShopListingEntity) {
+          return { id: 20, itemId: 10, basePrice: 10, minPrice: 0, perStudentLimit: 1 };
+        }
+        if (entity === EnrollmentEntity) return { id: 5, groupId: 1, studentAccountId: 100 };
+        if (entity === StudentStatsEntity) return { id: 50, currency: 100, totalEarned: 0 };
+        if (entity === EarnedItemEntity) return { id: 8, enrollmentId: 5, itemId: 10, quantity: 0 };
+        return null;
+      });
+      manager.find.mockImplementation(async (entity) => {
+        if (entity === BacklogEntity) {
+          return [{ value: JSON.stringify({ itemId: 10 }) }];
+        }
+        return [];
+      });
+
+      await expect(service.buyItem(mockRequest, 1, 10)).rejects.toThrow(
+        'Osiągnięto limit zakupu tego przedmiotu na studenta (1).',
+      );
+    });
   });
 
   describe('useItem — backlog payload', () => {
@@ -145,7 +201,7 @@ describe('ShopStudentService', () => {
         activeRole: null,
         organizationId: 1,
       });
-      userRolesService.findAccountIdForRole.mockResolvedValue(100);
+      groupAccessPolicy.studentAccountId.mockResolvedValue(100);
     });
 
     it('should log item details including price alias and descriptions', async () => {

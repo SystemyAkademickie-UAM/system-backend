@@ -3,6 +3,9 @@ import type { QueryRunner } from 'typeorm';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import type { RanksService } from '../gamification/ranks-service';
 
+/** Held for the whole grant/revoke transaction so concurrent toggles cannot double-pay. */
+const STUDENT_STATS_WRITE_LOCK = { mode: 'pessimistic_write' as const };
+
 /**
  * Ensures a student_stats row exists for the enrollment inside a transaction.
  */
@@ -13,6 +16,7 @@ export async function ensureStudentStatsRow(
   groupId: number): Promise<StudentStatsEntity> {
   let stats = await queryRunner.manager.findOne(StudentStatsEntity, {
     where: { enrollmentId },
+    lock: STUDENT_STATS_WRITE_LOCK,
   });
   if (!stats) {
     const initialRankId = await ranksService.calculateRankForPoints(groupId, 0);
@@ -61,7 +65,7 @@ export async function applyBadgeGrantDelta(
 }
 
 /**
- * Badge revoke: currency decreases (min 0); totalEarned is unchanged.
+ * Badge revoke: reverses the grant — currency and totalEarned both decrease (min 0), rank recomputed.
  */
 export async function applyBadgeRevokeDelta(
   queryRunner: QueryRunner,
@@ -72,8 +76,11 @@ export async function applyBadgeRevokeDelta(
   if (rewardAmount === 0) {
     return;
   }
-  const stats = await ensureStudentStatsRow(queryRunner, ranksService, enrollmentId, groupId);
-  stats.currency = Math.max(0, (stats.currency ?? 0) - rewardAmount);
-  stats.rankId = await ranksService.calculateRankForPoints(groupId, stats.totalEarned ?? 0);
-  await queryRunner.manager.save(StudentStatsEntity, stats);
+  await applyActivityCurrencyDelta(
+    queryRunner,
+    ranksService,
+    enrollmentId,
+    groupId,
+    -rewardAmount,
+  );
 }

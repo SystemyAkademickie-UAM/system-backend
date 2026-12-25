@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { In, QueryFailedError, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import {
   GROUP_API_JSON_STATUS_OK,
@@ -151,40 +152,13 @@ export class GroupsService {
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     @InjectRepository(StudentStatsEntity)
     private readonly studentStatsRepository: Repository<StudentStatsEntity>,
+    private readonly groupAccessPolicy: GroupAccessPolicy,
     @Optional() private readonly organizationLogService?: OrganizationLogService,
     @Optional() private readonly badgeTiersService?: BadgeTiersService,
     @Optional() private readonly groupStatisticsCache?: GroupStatisticsCacheService) { }
 
-  async assertLecturerOwnsGroupAndGetAccountId(
-    userId: number,
-    internalGroupId: number,
-    organizationId?: number | null,
-  ): Promise<number> {
-    const isSuper = await this.userRolesService.userHasRole(userId, SUPER_ROLE_NAME);
-    const isAdmin =
-      organizationId != null
-        ? await this.userRolesService.userHasRoleInOrganization(
-            userId,
-            organizationId,
-            ADMINISTRATOR_ROLE_NAME,
-          )
-        : await this.userRolesService.userHasRole(userId, ADMINISTRATOR_ROLE_NAME);
-
-    const group = await this.groupRepository.findOne({
-      where: { id: internalGroupId },
-    });
-    if (!group) {
-      throw new ForbiddenException('Not authorized to manage this group');
-    }
-    if (isSuper || isAdmin) {
-      return group.teacherAccountId;
-    }
-
-    const lecturerAccountId = await this.assertLecturerAndGetAccountId(userId, organizationId);
-    if (group.teacherAccountId !== lecturerAccountId) {
-      throw new ForbiddenException('Not authorized to manage this group');
-    }
-    return lecturerAccountId;
+  async assertLecturerOwnsGroupAndGetAccountId(subject: SessionSubject, internalGroupId: number): Promise<number> {
+    return this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
   }
 
   async assertLecturerAndGetAccountId(userId: number, organizationId?: number | null): Promise<number> {
@@ -202,18 +176,7 @@ export class GroupsService {
   }
 
   private async isSuperOrAdmin(subject: SessionSubject): Promise<boolean> {
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    if (isSuper) {
-      return true;
-    }
-    if (subject.organizationId != null) {
-      return this.userRolesService.userHasRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        ADMINISTRATOR_ROLE_NAME,
-      );
-    }
-    return this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
+    return this.groupAccessPolicy.isStaffInSessionOrg(subject);
   }
 
   private async resolveOrganizationScopedAccountIds(subject: SessionSubject): Promise<{
@@ -226,26 +189,14 @@ export class GroupsService {
       return { organizationId: null, lecturerAccountId: null, studentAccountId: null };
     }
     const [lecturerAccountId, studentAccountId] = await Promise.all([
-      this.userRolesService.findAccountIdForRoleInOrganization(
-        subject.userId,
-        organizationId,
-        LECTURER_ROLE_NAME),
-      this.userRolesService.findAccountIdForRoleInOrganization(
-        subject.userId,
-        organizationId,
-        STUDENT_ROLE_NAME),
+      this.groupAccessPolicy.lecturerAccountId(subject),
+      this.groupAccessPolicy.studentAccountId(subject),
     ]);
     return { organizationId, lecturerAccountId, studentAccountId };
   }
 
   private async resolveLecturerAccountId(subject: SessionSubject): Promise<number | null> {
-    if (subject.organizationId === null) {
-      return null;
-    }
-    return this.userRolesService.findAccountIdForRoleInOrganization(
-      subject.userId,
-      subject.organizationId,
-      LECTURER_ROLE_NAME);
+    return this.groupAccessPolicy.lecturerAccountId(subject);
   }
 
   async createGroup(
@@ -1047,11 +998,20 @@ export class GroupsService {
   }> {
     const subject = await this.sessionService.resolveSubjectFromRequest(req);
     if (!subject) {
-      return { lecturers: [], students: [] };
+      throw new ForbiddenException('Not authorized');
+    }
+    const isSuper = this.groupAccessPolicy.isSuper(subject)
+      || (subject.activeRole === null
+        && (await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME)));
+    if (!isSuper && !(await this.groupAccessPolicy.isStaffInSessionOrg(subject))) {
+      throw new ForbiddenException('Not authorized');
     }
     const orgId = targetOrgId ?? subject.organizationId;
     if (orgId == null) {
       return { lecturers: [], students: [] };
+    }
+    if (!isSuper && orgId !== subject.organizationId) {
+      throw new ForbiddenException('Not authorized');
     }
     const rawUsers = await this.accountRepository
       .createQueryBuilder('account')
@@ -1112,11 +1072,7 @@ export class GroupsService {
       throw new NotFoundException('Group not found');
     }
 
-    const isSuperOrAdmin = await this.isSuperOrAdmin(subject);
-    const lecturerAccountId = await this.resolveLecturerAccountId(subject);
-    if (!isSuperOrAdmin && group.teacherAccountId !== lecturerAccountId) {
-      throw new ForbiddenException('Not authorized');
-    }
+    await this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
 
     // Resolve group's organization ID from its teacher account if caller is superadmin
     let orgId = subject.organizationId;
@@ -1195,7 +1151,6 @@ export class GroupsService {
     if (!subject) {
       throw new UnauthorizedException('Missing or invalid session');
     }
-    const isSuperOrAdmin = await this.isSuperOrAdmin(subject);
     let internalGroupId: number;
     try {
       internalGroupId = toInternalGroupId(publicGroupId);
@@ -1206,20 +1161,41 @@ export class GroupsService {
     if (!group) {
       throw new NotFoundException('Group not found');
     }
-    const lecturerAccountId = await this.resolveLecturerAccountId(subject);
-    if (!isSuperOrAdmin && group.teacherAccountId !== lecturerAccountId) {
-      throw new ForbiddenException('Not authorized');
+    await this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
+    const groupOrgId = await this.groupAccessPolicy.groupOrganizationId(internalGroupId);
+    if (groupOrgId == null) {
+      throw new BadRequestException('Group organization not found');
     }
 
     await this.groupRepository.manager.transaction(async (manager) => {
       // 1. Change lecturer if requested
       if (dto.teacherAccountId !== undefined && dto.teacherAccountId !== group.teacherAccountId) {
+        const teacherAccount = await manager.findOne(AccountEntity, {
+          where: {
+            id: dto.teacherAccountId,
+            role: LECTURER_ROLE_NAME,
+            organizationId: groupOrgId,
+          },
+        });
+        if (!teacherAccount) {
+          throw new BadRequestException('teacherAccountId must be a lecturer in this organization');
+        }
         await manager.update(GroupEntity, { id: internalGroupId }, { teacherAccountId: dto.teacherAccountId });
       }
 
       // 2. Add students
       if (Array.isArray(dto.addStudentAccountIds) && dto.addStudentAccountIds.length > 0) {
         for (const studentAccountId of dto.addStudentAccountIds) {
+          const studentAccount = await manager.findOne(AccountEntity, {
+            where: {
+              id: studentAccountId,
+              role: STUDENT_ROLE_NAME,
+              organizationId: groupOrgId,
+            },
+          });
+          if (!studentAccount) {
+            throw new BadRequestException('addStudentAccountIds must be students in this organization');
+          }
           const exists = await manager.findOne(EnrollmentEntity, {
             where: { groupId: internalGroupId, studentAccountId },
           });

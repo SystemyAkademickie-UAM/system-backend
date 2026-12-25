@@ -165,22 +165,31 @@ describe('DriveService entry uploads', () => {
   });
 
   it('accepts a banner that fits the remaining quota exactly', async () => {
-    quotaBytes = 100;
-    await writeRawObject(ORGANIZATION_ID, randomUUID(), Buffer.alloc(40, 2));
-    const banner = Buffer.alloc(60, 9);
+    const existing = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: 'navy' },
+    }).png().toBuffer();
+    const banner = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: 'maroon' },
+    }).png().toBuffer();
+    quotaBytes = existing.length + banner.length;
+    await writeRawObject(ORGANIZATION_ID, randomUUID(), existing);
 
     const stored = await post(banner, { purpose: 'banner' });
 
-    expect(stored.size).toBe(60);
-    expect(stored.originalSize).toBe(60);
+    expect(stored.size).toBe(banner.length);
+    expect(stored.originalSize).toBe(banner.length);
     const usageSnapshot = await usage.getUsage(ORGANIZATION_ID, { syncLegacyCopies: false });
-    expect(usageSnapshot.usedBytes).toBe(100);
+    expect(usageSnapshot.usedBytes).toBe(quotaBytes);
   });
 
   it('lets only one of two parallel uploads through when together they exceed the quota', async () => {
-    quotaBytes = 100;
-    const first = Buffer.alloc(60, 3);
-    const second = Buffer.alloc(60, 4);
+    const first = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: 'teal' },
+    }).png().toBuffer();
+    const second = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: 'olive' },
+    }).png().toBuffer();
+    quotaBytes = Math.max(first.length, second.length) + 10;
 
     const results = await Promise.allSettled([
       post(first, { purpose: 'banner' }),
@@ -196,14 +205,16 @@ describe('DriveService entry uploads', () => {
     expect(failure.getResponse()).toMatchObject({
       statusCode: 413,
       code: STORAGE_QUOTA_EXCEEDED_CODE,
-      quotaBytes: 100,
+      quotaBytes,
     });
     const names = await readdir(join(storageRoot, 'drive', String(ORGANIZATION_ID)));
     expect(names).toHaveLength(1);
   });
 
   it('ignores a client organization id on post and remove', async () => {
-    const banner = Buffer.from('banner-bytes-for-org');
+    const banner = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: 'gray' },
+    }).png().toBuffer();
     const stored = await post(banner, { purpose: 'banner', organizationId: 99 });
 
     expect(await readFile(objectPath(stored.driveRef))).toEqual(banner);

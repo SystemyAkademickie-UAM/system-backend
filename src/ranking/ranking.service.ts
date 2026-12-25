@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { DataSource, In, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { BacklogService } from '../backlog/backlog-service';
 import {
@@ -21,12 +22,6 @@ import {
   RANKING_PAGE_SIZE_MAX,
   type RankingCriterionType,
 } from '../constants/ranking-constants';
-import {
-  ADMINISTRATOR_ROLE_NAME,
-  LECTURER_ROLE_NAME,
-  STUDENT_ROLE_NAME,
-  SUPER_ROLE_NAME,
-} from '../constants/role-name-constants';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { ItemEntity } from '../database/entities/item.entity';
@@ -71,6 +66,7 @@ export class RankingService {
     private readonly sessionService: SessionService,
     private readonly userRolesService: UserRolesService,
     private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy,
     private readonly evaluationService: RankingEvaluationService,
     private readonly dataSource: DataSource,
     @InjectRepository(RankingRaceEntity)
@@ -861,39 +857,12 @@ export class RankingService {
     }
     const group = await this.findGroupOrFail(groupId);
 
-    const isOwner = await this.groupAuthorizationService.isLecturerOwner(
-      subject.userId,
-      groupId,
-      subject.organizationId,
-    );
+    const isOwner = await this.groupAuthorizationService.isLecturerOwner(subject, groupId);
     if (isOwner) {
       return { isLecturerView: true, studentAccountId: null, group };
     }
 
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
-    const isAdmin = subject.organizationId != null
-      ? await this.userRolesService.userHasRoleInOrganization(
-          subject.userId,
-          subject.organizationId,
-          ADMINISTRATOR_ROLE_NAME,
-        )
-      : await this.userRolesService.userHasRole(subject.userId, ADMINISTRATOR_ROLE_NAME);
-    if (isSuper || isAdmin) {
-      return { isLecturerView: true, studentAccountId: null, group };
-    }
-
-    const primaryRole = await this.userRolesService.resolvePrimaryRoleForUser(subject.userId);
-    if (primaryRole === LECTURER_ROLE_NAME) {
-      throw new ForbiddenException('Not authorized to access this group ranking');
-    }
-
-    const studentAccountId = subject.organizationId != null
-      ? await this.userRolesService.findAccountIdForRoleInOrganization(
-          subject.userId,
-          subject.organizationId,
-          STUDENT_ROLE_NAME,
-        )
-      : await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+    const studentAccountId = await this.groupAccessPolicy.studentAccountId(subject);
 
     if (studentAccountId === null) {
       throw new ForbiddenException('Not authorized');

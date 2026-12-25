@@ -2,7 +2,10 @@ import { ForbiddenException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
+import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { ItemCategoryEntity } from '../database/entities/item-category.entity';
@@ -25,6 +28,8 @@ describe('ItemCategoriesService', () => {
     find: jest.Mock;
   };
   let enrollmentRepository: { exist: jest.Mock };
+  let groupAuthorizationService: { assertLecturerOwnsGroupFromRequest: jest.Mock };
+  let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
 
   const mockRequest = {} as import('express').Request;
 
@@ -60,6 +65,12 @@ describe('ItemCategoriesService', () => {
     enrollmentRepository = {
       exist: jest.fn().mockResolvedValue(false),
     };
+    groupAuthorizationService = {
+      assertLecturerOwnsGroupFromRequest: jest.fn().mockRejectedValue(new ForbiddenException('Not authorized')),
+    };
+    groupAccessPolicy = mockGroupAccessPolicy({
+      assertCanReadGroup: jest.fn().mockRejectedValue(new ForbiddenException('Not authorized')),
+    });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -69,6 +80,8 @@ describe('ItemCategoriesService', () => {
         { provide: getRepositoryToken(ItemCategoryEntity), useValue: itemCategoryRepository },
         { provide: getRepositoryToken(GroupEntity), useValue: groupRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
+        { provide: GroupAuthorizationService, useValue: groupAuthorizationService },
+        { provide: GroupAccessPolicy, useValue: groupAccessPolicy },
       ],
     }).compile();
 
@@ -83,6 +96,7 @@ describe('ItemCategoriesService', () => {
   });
 
   it('createCategory persists when lecturer owns the group', async () => {
+    groupAuthorizationService.assertLecturerOwnsGroupFromRequest.mockResolvedValue(10);
     groupRepository.findOne.mockResolvedValue({ id: 1, teacherAccountId: 10 });
 
     const actualCategory = await service.createCategory(mockRequest, 1, { name: ' Boosts ' });
@@ -98,22 +112,12 @@ describe('ItemCategoriesService', () => {
   });
 
   it('getCategoriesForGroup allows enrolled students', async () => {
-    userRolesService.findAccountIdForRole.mockImplementation((_userId: number, role: string) => {
-      if (role === 'lecturer') {
-        return Promise.resolve(null);
-      }
-      if (role === 'student') {
-        return Promise.resolve(20);
-      }
-      return Promise.resolve(null);
-    });
-    enrollmentRepository.exist.mockResolvedValue(true);
+    groupAccessPolicy.assertCanReadGroup.mockResolvedValue(undefined);
 
     await service.getCategoriesForGroup(mockRequest, 1);
 
-    expect(enrollmentRepository.exist).toHaveBeenCalledWith({
-      where: { groupId: 1, studentAccountId: 20 },
-    });
+    expect(groupAccessPolicy.assertCanReadGroup).toHaveBeenCalled();
+    expect(itemCategoryRepository.find).toHaveBeenCalled();
   });
 
   it('getCategoriesForGroup rejects users who are not owner or enrolled', async () => {

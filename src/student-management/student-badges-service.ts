@@ -1,9 +1,11 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
 
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
+import { POSTGRES_UNIQUE_VIOLATION } from '../constants/postgres-error-codes';
 import { STUDENT_ROLE_NAME } from '../constants/role-name-constants';
 import { BadgeEntity } from '../database/entities/badge.entity';
 import { EarnedBadgeEntity } from '../database/entities/earned-badge.entity';
@@ -68,6 +70,7 @@ export class StudentBadgesService {
     @InjectRepository(EnrollmentEntity)
     private readonly enrollmentRepository: Repository<EnrollmentEntity>,
     private readonly groupAuthorizationService: GroupAuthorizationService,
+    private readonly groupAccessPolicy: GroupAccessPolicy,
     @Optional() private readonly organizationLogService?: OrganizationLogService,
     @Optional() private readonly rankingEvaluationService?: RankingEvaluationService) {}
 
@@ -199,6 +202,9 @@ export class StudentBadgesService {
       return { isEarned };
     } catch (err: unknown) {
       await queryRunner.rollbackTransaction();
+      if (isPostgresUniqueViolation(err)) {
+        return { isEarned: true };
+      }
       this.logger.error(`Toggle badge failed (badge=${badgeId}, enrollment=${enrollment.id}): ${String(err)}`);
       throw err;
     } finally {
@@ -288,10 +294,7 @@ export class StudentBadgesService {
     if (!subject) {
       throw new UnauthorizedException('Not authorized');
     }
-    const isOwner = await this.groupAuthorizationService.isLecturerOwner(
-      subject.userId,
-      groupId,
-      subject.organizationId);
+    const isOwner = await this.groupAuthorizationService.isLecturerOwner(subject, groupId);
     if (isOwner) {
       return { isOwner: true, viewerEnrollmentId: null };
     }
@@ -306,12 +309,16 @@ export class StudentBadgesService {
   }
 
   private findStudentAccountId(subject: SessionSubject): Promise<number | null> {
-    if (subject.organizationId != null) {
-      return this.userRolesService.findAccountIdForRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        STUDENT_ROLE_NAME);
-    }
-    return this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+    return this.groupAccessPolicy.studentAccountId(subject);
   }
+}
+
+function isPostgresUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof QueryFailedError &&
+    typeof err.driverError === 'object' &&
+    err.driverError !== null &&
+    'code' in err.driverError &&
+    err.driverError.code === POSTGRES_UNIQUE_VIOLATION
+  );
 }

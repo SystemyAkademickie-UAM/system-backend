@@ -21,7 +21,6 @@ import { UserRolesService } from '../user-roles/user-roles-service';
 import { RanksService } from '../gamification/ranks-service';
 import { BacklogService } from '../backlog/backlog-service';
 import { RankingEvaluationService } from '../ranking/ranking-evaluation.service';
-import { EnrollGroupBodyDto } from './dto/enroll-group-body.dto';
 import { JoinGroupQueryDto } from './dto/join-group-query.dto';
 import { EnrollmentCodesService } from './enrollment-codes-service';
 
@@ -171,45 +170,6 @@ export class GroupsEnrollmentService {
       this.logEnrollmentFailure(err);
       return { enrollmentId: ENROLL_RESULT_DB_ERROR, groupId };
     }
-  }
-
-  /**
-   * HTTP handler: resolves auth from request, then enrolls the student.
-   * Use for direct API calls; other backend code should use `enrollStudentById` directly.
-   */
-  async enrollStudentInGroup(
-    req: Request,
-    publicGroupId: number,
-    body: EnrollGroupBodyDto
-  ): Promise<EnrollGroupResponseBody> {
-    const subject = await this.sessionService.resolveSubjectFromRequest(req, body.auth);
-    if (!subject) {
-      return { statusCode: GROUP_ENROLL_API_JSON_STATUS_OK, enrollmentId: ENROLL_RESULT_NOT_AUTHORIZED };
-    }
-    const studentAccountId =
-      subject.organizationId === null
-        ? null
-        : await this.userRolesService.findAccountIdForRoleInOrganization(
-            subject.userId,
-            subject.organizationId,
-            STUDENT_ROLE_NAME);
-    if (studentAccountId === null) {
-      return { statusCode: GROUP_ENROLL_API_JSON_STATUS_OK, enrollmentId: ENROLL_RESULT_NOT_AUTHORIZED };
-    }
-    const groupId =
-      publicGroupId >= GROUP_RESPONSE_GROUP_ID_OFFSET
-        ? publicGroupId - GROUP_RESPONSE_GROUP_ID_OFFSET
-        : publicGroupId;
-    const result = await this.enrollStudentById(studentAccountId, groupId);
-    const publicGroupIdForResponse = groupId + GROUP_RESPONSE_GROUP_ID_OFFSET;
-    if (result.enrollmentId > 0) {
-      return {
-        statusCode: GROUP_ENROLL_API_JSON_STATUS_OK,
-        enrollmentId: result.enrollmentId,
-        groupId: publicGroupIdForResponse,
-      };
-    }
-    return { statusCode: GROUP_ENROLL_API_JSON_STATUS_OK, enrollmentId: result.enrollmentId };
   }
 
   /**

@@ -8,9 +8,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
-import { DataSource, In, QueryRunner, Repository } from 'typeorm';
+import { DataSource, In, QueryFailedError, QueryRunner, Repository } from 'typeorm';
 
 import { SessionService } from '../auth/session/session.service';
+import { POSTGRES_UNIQUE_VIOLATION } from '../constants/postgres-error-codes';
 import { LECTURER_ROLE_NAME } from '../constants/role-name-constants';
 import { ActivityBacklogEntity } from '../database/entities/activity-backlog.entity';
 import { ActivityEntity } from '../database/entities/activity.entity';
@@ -266,6 +267,9 @@ export class StudentProgressService {
       return { isCompleted };
     } catch (err: unknown) {
       await queryRunner.rollbackTransaction();
+      if (isPostgresUniqueViolation(err)) {
+        return { isCompleted: true };
+      }
       this.logger.error(
         `Toggle activity failed (activity=${activityId}, enrollment=${enrollment.id}): ${String(err)}`);
       throw err;
@@ -412,4 +416,14 @@ export class StudentProgressService {
   private async assertLecturerOwnsGroup(req: Request, groupId: number): Promise<void> {
     await this.groupAuthorizationService.assertLecturerOwnsGroupFromRequest(req, groupId);
   }
+}
+
+function isPostgresUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof QueryFailedError &&
+    typeof err.driverError === 'object' &&
+    err.driverError !== null &&
+    'code' in err.driverError &&
+    err.driverError.code === POSTGRES_UNIQUE_VIOLATION
+  );
 }

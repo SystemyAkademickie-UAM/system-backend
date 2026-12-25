@@ -149,7 +149,10 @@ describe('BadgesService', () => {
     it('returns every badge with full details to the group owner', async () => {
       groupAuthorizationService.isLecturerOwner.mockResolvedValue(true);
       const actual = await service.getBadgesForGroup(mockRequest, GROUP_ID);
-      expect(groupAuthorizationService.isLecturerOwner).toHaveBeenCalledWith(1, GROUP_ID, ORGANIZATION_ID);
+      expect(groupAuthorizationService.isLecturerOwner).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 1, organizationId: ORGANIZATION_ID }),
+        GROUP_ID,
+      );
       expect(badgeRepository.find).toHaveBeenCalledWith({
         where: { groupId: GROUP_ID },
         relations: { tier: true },

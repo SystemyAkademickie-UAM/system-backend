@@ -46,8 +46,7 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `GET /api/groups` — authenticated user group list → `{ "statusCode", "groups" }`; see [docs/api.md](./docs/api.md)
 - `POST /api/groups/new` — lecturer opaque bearer + JSON group payload → `{ "statusCode", "group" }`; see [docs/api.md](./docs/api.md)
 - `GET /api/groups/:groupId/enrollment-codes` — lecturer CRUD for invite codes (`education.enrollment_codes`); see [docs/api.md](./docs/api.md)
-- `POST /api/groups/:groupId/enroll` — student enrollment → `{ "statusCode", "enrollmentId" }`; see [docs/api.md](./docs/api.md)
-- `GET /api/groups/:groupId/invite?code=` — student join by enrollment code → `{ "statusCode", "enrollmentId", "groupId?" }`
+- `GET /api/groups/:groupId/invite?code=` — student join by enrollment code → `{ "statusCode", "enrollmentId", "groupId?" }` (QR join tokens are the other enrollment path; unrestricted `POST /api/groups/:groupId/enroll` was removed)
 - `POST /api/groups/:id/post` — lecturer: create post; `title` max 64, `content` is CommonMark + GFM markdown (max 5000); starts unpublished → `{ "status", "post" }`; see [docs/api.md](./docs/api.md)
 - `GET /api/groups/:id/post` — lecturer sees all posts; students see only published → `{ "status", "posts" }`
 - `PATCH /api/groups/:id/post/:postId` — lecturer: update post title (max 64) / markdown content (max 5000) / `isPublished`; setting `isPublished: true` auto-sets `publishedAt`
@@ -92,7 +91,7 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `GET /api/admin/manageable-organizations` — org picker for account management UI (super or org administrator)
 - `GET /api/admin/logs` — super only: list calendar dates that have production logs
 - `POST /api/admin/logs/export` — super only: one day of logs as ECDH+AES-GCM ciphertext (not plaintext)
-- `POST /api/client-logs` — authenticated browser error/warn line into the same daily file
+- `POST /api/client-logs` — authenticated browser error/warn line into the same daily file (rate-limited per IP)
 - `GET /api/admin/organizations` — super only: `id`, `name`, `isActive`, `domain`, `loginMethod`, `accountLimit`
 - `POST /api/admin/organizations` — super only: create requires `name`, `loginMethod` (`saml` or `email`), `accountLimit` (1–100000), `domain`, `representative` (`fullName`, `email`, optional `phone`), `address` (`town`, `street`), and for `saml` either `metadataUrl` or `entityId` + `ssoLoginUrl` + `certificatePem`. Those fields are written to `auth.organizations`. `PUT` can change `accountLimit`
 - `POST /api/admin/organizations/bulk` — super only: body `{ "ids": [11, 12] }` (1–50). Each item is the full stored organization, not a name/domain sample

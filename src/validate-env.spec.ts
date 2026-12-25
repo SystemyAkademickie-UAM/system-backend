@@ -28,6 +28,7 @@ function setMinimalValidRequiredEnv(overrides: Record<string, string | undefined
   for (const key of REQUIRED_STRING_ENV_KEYS) {
     process.env[key] = PRESENT;
   }
+  process.env.CORS_ORIGIN = 'https://app.example.test';
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) {
       delete process.env[key];
@@ -43,7 +44,7 @@ describe('validate-env', () => {
 
   beforeEach(() => {
     touchedKeys.clear();
-    for (const key of [...REQUIRED_STRING_ENV_KEYS, ...HMAC_ENV_KEYS]) {
+    for (const key of [...REQUIRED_STRING_ENV_KEYS, ...HMAC_ENV_KEYS, 'CORS_ORIGIN']) {
       touchedKeys.add(key);
     }
   });
@@ -176,6 +177,25 @@ describe('validate-env', () => {
         NODE_ENV: 'development',
         [SESSION_HMAC_SECRET_ENV_KEY]: undefined,
         [SESSION_HMAC_SECRET_LEGACY_ENV_KEY]: undefined,
+      });
+      expect(() => assertRequiredEnv()).not.toThrow();
+    });
+
+    it('requires CORS_ORIGIN in production', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'production',
+        SAML_JWT_SECRET: LONG_SECRET,
+        [BACKUP_ENCRYPTION_KEY_ENV]: LONG_SECRET,
+        [SESSION_HMAC_SECRET_ENV_KEY]: LONG_SECRET,
+        CORS_ORIGIN: undefined,
+      });
+      expect(() => assertRequiredEnv()).toThrow(/CORS_ORIGIN/);
+    });
+
+    it('does not require CORS_ORIGIN outside production', () => {
+      setMinimalValidRequiredEnv({
+        NODE_ENV: 'development',
+        CORS_ORIGIN: undefined,
       });
       expect(() => assertRequiredEnv()).not.toThrow();
     });

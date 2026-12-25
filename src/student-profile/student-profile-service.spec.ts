@@ -3,6 +3,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService } from '../auth/session/session.service';
 import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import { LECTURER_ROLE_NAME, STUDENT_ROLE_NAME } from '../constants/role-name-constants';
@@ -40,6 +42,7 @@ describe('StudentProfileService', () => {
   let dataSource: { query: jest.Mock };
   let enrollmentRepository: { findOne: jest.Mock; save: jest.Mock };
   let groupRepository: { exist: jest.Mock };
+  let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
   const mockRequest = { headers: {} } as unknown as Request;
 
   beforeEach(async () => {
@@ -73,6 +76,22 @@ describe('StudentProfileService', () => {
         { provide: getDataSourceToken(), useValue: dataSource },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
         { provide: getRepositoryToken(GroupEntity), useValue: groupRepository },
+        {
+          provide: GroupAccessPolicy,
+          useValue: mockGroupAccessPolicy({
+            studentAccountId: jest.fn(async (subject) => {
+              if (subject.organizationId != null) {
+                return userRolesService.findAccountIdForRoleInOrganization(
+                  subject.userId,
+                  subject.organizationId,
+                  STUDENT_ROLE_NAME,
+                );
+              }
+              return userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+            }),
+            canManageGroup: jest.fn().mockResolvedValue(false),
+          }),
+        },
       ],
     }).compile();
     service = module.get<StudentProfileService>(StudentProfileService);

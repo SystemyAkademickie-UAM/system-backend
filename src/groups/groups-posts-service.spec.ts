@@ -2,6 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import type { Request } from 'express';
 
+import { mockGroupAccessPolicy } from '../auth/access/group-access-policy.test-utils';
+import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
@@ -22,6 +24,7 @@ describe('GroupsPostsService', () => {
   let enrollmentRepository: Record<string, jest.Mock>;
   let postRepository: Record<string, jest.Mock>;
   let backlogService: Record<string, jest.Mock>;
+  let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
 
   const mockRequest = {} as Request;
 
@@ -64,6 +67,13 @@ describe('GroupsPostsService', () => {
             logEvent: jest.fn().mockResolvedValue({}),
           },
         },
+        {
+          provide: GroupAccessPolicy,
+          useValue: mockGroupAccessPolicy({
+            canManageGroup: jest.fn().mockResolvedValue(true),
+            canReadGroup: jest.fn().mockResolvedValue(true),
+          }),
+        },
       ],
     }).compile();
 
@@ -71,6 +81,7 @@ describe('GroupsPostsService', () => {
     sessionService = module.get(SessionService);
     userRolesService = module.get(UserRolesService);
     backlogService = module.get(BacklogService);
+    groupAccessPolicy = module.get(GroupAccessPolicy);
   });
 
   describe('createPost', () => {
@@ -204,6 +215,8 @@ describe('GroupsPostsService', () => {
 
     it('should return only published posts for students', async () => {
       sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1));
+      groupAccessPolicy.canManageGroup.mockResolvedValue(false);
+      groupAccessPolicy.canReadGroup.mockResolvedValue(true);
       userRolesService.findAccountIdForRole.mockImplementation(async (_userId, role) => {
         if (role === 'student') return 20;
         return null;

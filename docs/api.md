@@ -175,7 +175,7 @@ A group counts toward adoption when it has at least `minStudents` enrollments (d
 
 **Browser ingest —** `POST /api/client-logs`
 
-**Authorization:** any valid session. No session → `403`.
+**Authorization:** any valid session. No session → `403`. Rate-limited per client IP.
 
 | Field | Type | Rules | Description |
 | ----- | ---- | ----- | ----------- |
@@ -523,7 +523,7 @@ Requires **PostgreSQL** and matching TypeORM entities (see `.env.example`: `DATA
 | `statusCode` | integer | Example contract uses `200` on success. |
 | `group` | integer | Success: **`edukacja.grupy.id` + 100 000** (see constant `GROUP_RESPONSE_GROUP_ID_OFFSET`); `0` if creation failed; `1` if not authorized. |
 
-**Note:** The offset keeps API `group` values distinct from reserved codes `0` and `1`. Use this value as **`groupId`** in paths such as **`POST /api/groups/:groupId/enroll`**.
+**Note:** The offset keeps API `group` values distinct from reserved codes `0` and `1`. Use this value as **`groupId`** in paths such as **`GET /api/groups/:groupId/invite`**.
 
 **Example**
 
@@ -742,53 +742,10 @@ Posts are created with `isPublished: false` and `publishedAt: null`.
 
 ## Group enrollment (student)
 
-Inserts a row in **`gamification.enrollments`** linking the caller’s **student** account to the group. For invite-code joins, prefer **`GET /api/groups/:groupId/invite?code=`** (validates the code and enrolls in one step). Use **`POST /api/groups/:groupId/enroll`** when the student already has access (e.g. open enrollment) without a code.
+Students enroll only through a validated invite code or a QR join token. Unrestricted **`POST /api/groups/:groupId/enroll`** was removed.
 
-**Endpoint:** `POST /api/groups/:groupId/enroll`
-
-**Headers:**
-
-| Header | Description |
-| ------ | ----------- |
-| `X-Browser-ID` | UUID; must match `auth.tokens.browser_uuid` for this bearer. |
-
-**URL parameters:**
-
-| Parameter | Type | Description |
-| --------- | ---- | ----------- |
-| `groupId` | integer (≥ 1) | Public group id from **`POST /api/groups/new`** (includes **`GROUP_RESPONSE_GROUP_ID_OFFSET`**). Values below the offset are accepted as raw DB ids for backwards compatibility. |
-
-**Request body (JSON):**
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `auth` | string (optional) | Plaintext bearer when not using the `maq_auth` cookie. |
-
-**Authorization:** **strong** token + browser binding. Caller must have a **student** account. Missing student account, invalid token, or browser mismatch yields **`enrollmentId: -1`**.
-
-**Behaviour:** Resolves the internal group id from the path. If the group row is missing, **`enrollmentId: -2`**. If the student is already enrolled, returns the existing enrollment id (idempotent). DB failures return **`enrollmentId: -3`**.
-
-**Response:** `200 OK` with JSON body:
-
-| Field | Type | Description |
-| ----- | ---- | ----------- |
-| `statusCode` | integer | `200` on success. |
-| `enrollmentId` | integer | New or existing **`gamification.enrollments.id`** when `> 0`; negative error codes: `-1` not authorized, `-2` group not found, `-3` DB error. |
-| `groupId` | integer (optional) | Public group id on success. |
-
-**Example**
-
-```http
-POST /api/groups/100137/enroll HTTP/1.1
-Host: 127.0.0.1:8080
-Content-Type: application/json
-X-Browser-ID: <BrowserUUID>
-Cookie: maq_auth=<token>
-```
-
-```json
-{ "statusCode": 200, "enrollmentId": 42, "groupId": 100137 }
-```
+- Invite code: **`GET /api/groups/:groupId/invite?code=`** (validates the code and enrolls in one step).
+- QR token: **`POST /api/join/:token`**.
 
 ---
 
@@ -1812,7 +1769,7 @@ Response: `200 OK` with `Content-Type: image/png` and raw PNG bytes.
 
 | Header | Description |
 | ------ | ----------- |
-| `X-Browser-ID` | Same browser binding as for `/api/groups/new` and `/api/groups/:groupId/enroll`. |
+| `X-Browser-ID` | Same browser binding as for `/api/groups/new`. |
 
 **Request:** `Content-Type: multipart/form-data`
 
