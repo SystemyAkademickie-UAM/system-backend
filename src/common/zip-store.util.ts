@@ -8,10 +8,29 @@ const ZIP_STORE_METHOD = 0;
 const ZIP_LOCAL_HEADER_LENGTH = 30;
 const ZIP_CENTRAL_HEADER_LENGTH = 46;
 const ZIP_EOCD_LENGTH = 22;
+const ZIP_LOCAL_DOS_TIME_OFFSET = 10;
+const ZIP_LOCAL_DOS_DATE_OFFSET = 12;
+const ZIP_CENTRAL_DOS_TIME_OFFSET = 12;
+const ZIP_CENTRAL_DOS_DATE_OFFSET = 14;
+const ZIP_DOS_YEAR_MIN = 1980;
+const ZIP_DOS_YEAR_MAX = 2107;
+const ZIP_DOS_YEAR_MASK = 0x7f;
+const ZIP_DOS_MONTH_MASK = 0x0f;
+const ZIP_DOS_DAY_MASK = 0x1f;
+const ZIP_DOS_HOUR_MASK = 0x1f;
+const ZIP_DOS_MINUTE_MASK = 0x3f;
+const ZIP_DOS_SECOND_MASK = 0x1f;
+const ZIP_DOS_HOUR_SHIFT = 11;
+const ZIP_DOS_MINUTE_SHIFT = 5;
+const ZIP_DOS_YEAR_SHIFT = 9;
+const ZIP_DOS_MONTH_SHIFT = 5;
+const ZIP_DOS_SECONDS_PER_UNIT = 2;
+const ZIP_TIMEZONE = 'Europe/Warsaw';
 
 export type ZipStoreEntry = {
   name: string;
   data: Buffer;
+  modifiedAt?: Date;
 };
 
 /**
@@ -25,10 +44,13 @@ export class ZipStore {
     for (const entry of entries) {
       const nameBytes = Buffer.from(entry.name, 'utf8');
       const checksum = crc32(entry.data);
+      const { dosTime, dosDate } = encodeDosDateTime(entry.modifiedAt ?? new Date());
       const localHeader = Buffer.alloc(ZIP_LOCAL_HEADER_LENGTH);
       localHeader.writeUInt32LE(ZIP_LOCAL_SIGNATURE, 0);
       localHeader.writeUInt16LE(ZIP_VERSION, 4);
       localHeader.writeUInt16LE(ZIP_STORE_METHOD, 8);
+      localHeader.writeUInt16LE(dosTime, ZIP_LOCAL_DOS_TIME_OFFSET);
+      localHeader.writeUInt16LE(dosDate, ZIP_LOCAL_DOS_DATE_OFFSET);
       localHeader.writeUInt32LE(checksum, 14);
       localHeader.writeUInt32LE(entry.data.length, 18);
       localHeader.writeUInt32LE(entry.data.length, 22);
@@ -39,6 +61,8 @@ export class ZipStore {
       centralHeader.writeUInt16LE(ZIP_VERSION, 4);
       centralHeader.writeUInt16LE(ZIP_VERSION, 6);
       centralHeader.writeUInt16LE(ZIP_STORE_METHOD, 10);
+      centralHeader.writeUInt16LE(dosTime, ZIP_CENTRAL_DOS_TIME_OFFSET);
+      centralHeader.writeUInt16LE(dosDate, ZIP_CENTRAL_DOS_DATE_OFFSET);
       centralHeader.writeUInt32LE(checksum, 16);
       centralHeader.writeUInt32LE(entry.data.length, 20);
       centralHeader.writeUInt32LE(entry.data.length, 24);
@@ -109,4 +133,36 @@ export class ZipStore {
     const dataStart = localOffset + ZIP_LOCAL_HEADER_LENGTH + nameLength + extraLength;
     return zip.subarray(dataStart, dataStart + dataLength);
   }
+}
+
+function encodeDosDateTime(date: Date): { dosTime: number; dosDate: number } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: ZIP_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, Number(part.value)]),
+  );
+  const year = Math.min(ZIP_DOS_YEAR_MAX, Math.max(ZIP_DOS_YEAR_MIN, parts.year ?? ZIP_DOS_YEAR_MIN));
+  const month = parts.month ?? 1;
+  const day = parts.day ?? 1;
+  const hour = parts.hour ?? 0;
+  const minute = parts.minute ?? 0;
+  const second = parts.second ?? 0;
+  const dosTime =
+    ((hour & ZIP_DOS_HOUR_MASK) << ZIP_DOS_HOUR_SHIFT) |
+    ((minute & ZIP_DOS_MINUTE_MASK) << ZIP_DOS_MINUTE_SHIFT) |
+    (Math.floor(second / ZIP_DOS_SECONDS_PER_UNIT) & ZIP_DOS_SECOND_MASK);
+  const dosDate =
+    (((year - ZIP_DOS_YEAR_MIN) & ZIP_DOS_YEAR_MASK) << ZIP_DOS_YEAR_SHIFT) |
+    ((month & ZIP_DOS_MONTH_MASK) << ZIP_DOS_MONTH_SHIFT) |
+    (day & ZIP_DOS_DAY_MASK);
+  return { dosTime, dosDate };
 }
