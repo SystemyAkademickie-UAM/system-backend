@@ -11,6 +11,7 @@ import type {
   GroupReportStudent,
   GroupShopReport,
 } from '../group-gamification-report.types';
+import type { GroupReportStatistics } from './group-report-statistics';
 import type {
   CompletionMatrixReport,
   CompletionReportActivity,
@@ -53,6 +54,7 @@ export interface PdfDocumentInput {
   readonly model: object;
   readonly filters?: GamificationPdfFilters;
   readonly shop?: GroupShopReport;
+  readonly statistics?: GroupReportStatistics;
 }
 
 /** pdfmake document definition for one report. */
@@ -94,7 +96,13 @@ interface BuiltBody {
 function buildBody(input: PdfDocumentInput): BuiltBody {
   switch (input.type) {
     case REPORT_TYPE_GAMIFICATION:
-      return buildGamification(input.lang, input.model as GroupGamificationReport, input.filters, input.shop);
+      return buildGamification(
+        input.lang,
+        input.model as GroupGamificationReport,
+        input.filters,
+        input.shop,
+        input.statistics,
+      );
     case REPORT_TYPE_SHOP:
       return buildShop(input.lang, input.model as GroupShopReport);
     case REPORT_TYPE_PARTICIPANT:
@@ -114,6 +122,7 @@ function buildGamification(
   report: GroupGamificationReport,
   filters: GamificationPdfFilters | undefined,
   shop: GroupShopReport | undefined,
+  statistics: GroupReportStatistics | undefined,
 ): BuiltBody {
   const applied = filters ?? { rankId: null, stageId: null, onlyIncomplete: false, query: '' };
   const students = filterGamificationStudents(report, applied);
@@ -152,6 +161,9 @@ function buildGamification(
   ];
   if (shop !== undefined) {
     content.push(heading(lang === ReportLang.En ? 'Shop' : 'Sklep'), ...shopSections(lang, shop, false));
+  }
+  if (statistics !== undefined) {
+    content.push(...groupStatisticsSection(lang, statistics));
   }
   return {
     title,
@@ -548,6 +560,99 @@ function titleBlock(lang: ReportLang, title: string, groupName: string, generate
     { text: formatReportTimestamp(generatedAt, lang), fontSize: REPORT_PDF_BASE_FONT_SIZE, margin: [0, 0, 0, 2] },
     ...lines.map((line) => ({ text: pdfText(line), fontSize: REPORT_PDF_BASE_FONT_SIZE, margin: [0, 0, 0, 1] })),
   ];
+}
+
+function groupStatisticsSection(lang: ReportLang, statistics: GroupReportStatistics): PdfNode[] {
+  const en = lang === ReportLang.En;
+  const nodes: PdfNode[] = [
+    heading(en ? 'Group statistics' : 'Statystyki grupy'),
+    kpiRow([
+      [en ? 'Enrolled' : 'Zapisani', String(statistics.members.enrolledStudents)],
+      [en ? 'Active 7d' : 'Aktywni 7 dni', String(statistics.members.activeLast7Days)],
+      [en ? 'Active 30d' : 'Aktywni 30 dni', String(statistics.members.activeLast30Days)],
+      [en ? 'Posts' : 'Wpisy', String(statistics.members.postsPublished)],
+    ]),
+    kpiRow([
+      [en ? 'Earned' : 'Zdobyte', String(statistics.currency.totalEarned)],
+      [en ? 'Balance' : 'Saldo', String(statistics.currency.totalCurrentBalance)],
+      [en ? 'Spent' : 'Wydane', String(statistics.currency.totalSpent)],
+      [en ? 'Median earned' : 'Mediana zdobytych', String(statistics.currency.medianEarned)],
+    ]),
+    kpiRow([
+      [en ? 'Badges earned' : 'Odznaki', String(statistics.badges.totalEarned)],
+      [en ? 'Shop purchases' : 'Zakupy', String(statistics.shop.totalPurchased)],
+      [en ? 'Completions' : 'Zaliczenia', String(statistics.activities.totalCompletions)],
+      [en ? 'Avg completion %' : 'Średni % zaliczeń', String(statistics.activities.averageCompletionRatePercent)],
+    ]),
+  ];
+  if (statistics.badges.byTier.length > 0) {
+    nodes.push(dataTable(
+      en
+        ? ['Tier', 'Available', 'Earned']
+        : ['Poziom', 'Dostępne', 'Przyznane'],
+      statistics.badges.byTier.map((tier) => [
+        tier.tierName,
+        String(tier.availableCount),
+        String(tier.earnedCount),
+      ]),
+      ['*', 70, 70],
+      [1, 2],
+    ));
+  }
+  if (statistics.badges.mostPopular.length > 0) {
+    nodes.push(dataTable(
+      en ? ['Popular badge', 'Earned', 'Share %'] : ['Popularna odznaka', 'Przyznane', 'Udział %'],
+      statistics.badges.mostPopular.map((badge) => [
+        badge.name ?? (en ? 'secret' : 'sekretna'),
+        String(badge.earnedCount),
+        String(badge.sharePercent),
+      ]),
+      ['*', 70, 70],
+      [1, 2],
+    ));
+  }
+  if (statistics.shop.mostPopularItems.length > 0) {
+    nodes.push(dataTable(
+      en ? ['Popular item', 'Purchases'] : ['Popularny przedmiot', 'Zakupy'],
+      statistics.shop.mostPopularItems.map((item) => [item.name, String(item.purchaseCount)]),
+      ['*', 80],
+      [1],
+    ));
+  }
+  if (statistics.activities.stageBreakdown.length > 0) {
+    nodes.push(dataTable(
+      en
+        ? ['Stage', 'Activities', 'Completions', '%']
+        : ['Etap', 'Aktywności', 'Zaliczenia', '%'],
+      statistics.activities.stageBreakdown.map((stage) => [
+        stage.name,
+        String(stage.activitiesCount),
+        String(stage.completionsCount),
+        String(stage.completionRatePercent),
+      ]),
+      ['*', 70, 80, 40],
+      [1, 2, 3],
+    ));
+  }
+  if (statistics.ranks.distribution.length > 0) {
+    nodes.push(dataTable(
+      en ? ['Rank', 'Students', 'Share %'] : ['Ranga', 'Uczestnicy', 'Udział %'],
+      statistics.ranks.distribution.map((rank) => [
+        rank.name,
+        String(rank.studentsCount),
+        String(rank.sharePercent),
+      ]),
+      ['*', 70, 70],
+      [1, 2],
+    ));
+  }
+  nodes.push(kpiRow([
+    [en ? 'Lives on' : 'Życia włączone', statistics.lives.enabled ? (en ? 'yes' : 'tak') : (en ? 'no' : 'nie')],
+    [en ? 'Average lives' : 'Średnie życia', String(statistics.lives.averageLives)],
+    [en ? 'Zero lives' : 'Zero żyć', String(statistics.lives.studentsWithZeroLives)],
+    [en ? 'Extra lives bought' : 'Kupione extrażycia', String(statistics.lives.extraLivesPurchased)],
+  ]));
+  return nodes;
 }
 
 function heading(text: string): PdfNode {

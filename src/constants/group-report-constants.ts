@@ -13,6 +13,18 @@ export const GROUP_REPORT_PURCHASED_COLUMN_SUFFIX = ' (kupione)';
 /** Suffix for use-count columns in the wide gamification CSV. */
 export const GROUP_REPORT_USED_COLUMN_SUFFIX = ' (użyte)';
 
+/** Purchase-count suffix by report language. */
+export const GROUP_REPORT_PURCHASED_COLUMN_SUFFIX_BY_LANG = {
+  pl: ' (kupione)',
+  en: ' (purchased)',
+} as const;
+
+/** Use-count suffix by report language. */
+export const GROUP_REPORT_USED_COLUMN_SUFFIX_BY_LANG = {
+  pl: ' (użyte)',
+  en: ' (used)',
+} as const;
+
 /** Leading columns of the wide gamification CSV, one row per student. */
 export const GROUP_GAMIFICATION_CSV_LEADING_HEADERS = [
   'Student',
@@ -23,11 +35,27 @@ export const GROUP_GAMIFICATION_CSV_LEADING_HEADERS = [
   'Lives',
 ] as const;
 
+/** Leading columns of the wide gamification CSV by language. */
+export const GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG = {
+  pl: ['Uczestnik', 'Pseudonim', 'Ranga', 'Waluta', 'Łącznie zdobyte', 'Życia'],
+  en: ['Student', 'Nickname', 'Rank', 'Currency', 'TotalEarned', 'Lives'],
+} as const;
+
 /** Column that counts completed activities for one student. */
 export const GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE = 'ActivitiesDone';
 
+export const GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE_BY_LANG = {
+  pl: 'Zaliczone aktywności',
+  en: 'ActivitiesDone',
+} as const;
+
 /** Column that lists earned badge names. */
 export const GROUP_GAMIFICATION_CSV_BADGES = 'Badges';
+
+export const GROUP_GAMIFICATION_CSV_BADGES_BY_LANG = {
+  pl: 'Odznaki',
+  en: 'Badges',
+} as const;
 
 /** Columns of the shop item summary CSV. */
 export const GROUP_SHOP_CSV_HEADERS = [
@@ -105,6 +133,110 @@ export const REPORT_CONTENT_TYPE_JSON = 'application/json; charset=utf-8';
 export const REPORT_CONTENT_TYPE_XML = 'application/xml; charset=utf-8';
 
 export const REPORT_CONTENT_TYPE_PDF = 'application/pdf';
+
+export const REPORT_CONTENT_TYPE_ZIP = 'application/zip';
+
+/** Files inside the gamification CSV ZIP. */
+export const GAMIFICATION_ZIP_ENTRY_COUNT = 5;
+
+export const GAMIFICATION_ZIP_ENTRY_NAMES = {
+  pl: {
+    participants: 'uczestnicy.csv',
+    completions: 'zaliczenia.csv',
+    summary: 'uczestnicy-podsumowanie.csv',
+    shop: 'sklep.csv',
+    statistics: 'statystyki.csv',
+  },
+  en: {
+    participants: 'participants.csv',
+    completions: 'completions.csv',
+    summary: 'participants-summary.csv',
+    shop: 'shop.csv',
+    statistics: 'statistics.csv',
+  },
+} as const;
+
+export const STATISTICS_CSV_HEADERS_BY_LANG = {
+  pl: ['Sekcja', 'Wskaźnik', 'Wartość'],
+  en: ['Section', 'Metric', 'Value'],
+} as const;
+
+export const PARTICIPANT_SUMMARY_CSV_HEADERS_BY_LANG = {
+  pl: [
+    'Uczestnik',
+    'Pseudonim',
+    'Ranga',
+    'Saldo',
+    'Zdobyte',
+    'Zaliczone',
+    'Razem',
+    'Procent',
+    'Odznaki',
+    'Przedmioty posiadane',
+    'Przedmioty kupione',
+    'Przedmioty użyte',
+  ],
+  en: [
+    'Student',
+    'Nickname',
+    'Rank',
+    'Balance',
+    'Earned',
+    'ActivitiesCompleted',
+    'ActivitiesTotal',
+    'Percent',
+    'Badges',
+    'ItemsOwned',
+    'ItemsPurchased',
+    'ItemsUsed',
+  ],
+} as const;
+
+export const COMPLETION_MATRIX_CSV_STUDENT_HEADER_BY_LANG = {
+  pl: 'Uczestnik',
+  en: 'Student',
+} as const;
+
+export const GROUP_SHOP_CSV_HEADERS_BY_LANG = {
+  pl: [
+    'IdPrzedmiotu',
+    'Nazwa',
+    'Kategorie',
+    'Extrażycie',
+    'Opublikowany',
+    'Wystawiony',
+    'CenaBazowa',
+    'CenaMin',
+    'Stan',
+    'LimitNaUczestnika',
+    'Kupione',
+    'Użyte',
+    'Posiadane',
+    'Przychód',
+    'Kupujący',
+    'OstatniZakup',
+  ],
+  en: [
+    'ItemId',
+    'Name',
+    'Categories',
+    'IsExtraLife',
+    'IsPublished',
+    'Listed',
+    'BasePrice',
+    'MinPrice',
+    'StockQuantity',
+    'PerStudentLimit',
+    'PurchasedCount',
+    'UsedCount',
+    'OwnedNow',
+    'Revenue',
+    'Buyers',
+    'LastPurchaseAt',
+  ],
+} as const;
+
+export const ZIP_EXTENSION = 'zip';
 
 /** Hard cap for a PDF. Larger reports return HTTP 413. */
 export const REPORT_PDF_MAX_STUDENTS = 2000;

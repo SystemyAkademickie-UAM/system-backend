@@ -5,20 +5,23 @@ import { DataSource } from 'typeorm';
 import { parseBacklogPayload } from '../backlog/backlog-payload';
 import {
   GROUP_AUTHORIZATION_MISSING_GROUP_MESSAGE,
-  GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE,
-  GROUP_GAMIFICATION_CSV_BADGES,
-  GROUP_GAMIFICATION_CSV_LEADING_HEADERS,
+  GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE_BY_LANG,
+  GROUP_GAMIFICATION_CSV_BADGES_BY_LANG,
+  GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG,
   GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR,
   GROUP_REPORT_BADGE_SEPARATOR,
   GROUP_REPORT_DEFAULT_STARTING_LIVES,
   GROUP_REPORT_PURCHASED_COLUMN_SUFFIX,
+  GROUP_REPORT_PURCHASED_COLUMN_SUFFIX_BY_LANG,
   GROUP_REPORT_USED_COLUMN_SUFFIX,
-  GROUP_SHOP_CSV_HEADERS,
+  GROUP_REPORT_USED_COLUMN_SUFFIX_BY_LANG,
+  GROUP_SHOP_CSV_HEADERS_BY_LANG,
   GROUP_SHOP_PURCHASE_CSV_HEADERS,
 } from '../constants/group-report-constants';
 import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import { GroupAuthorizationService } from '../groups/group-authorization.service';
 import { serializeCsv } from './csv.util';
+import { ReportLang } from './reports/report-format';
 import type {
   GroupGamificationReport,
   GroupReportActivityColumn,
@@ -168,21 +171,31 @@ export class GroupGamificationReportService {
     return this.assembleGamificationReport(rows);
   }
 
-  /** Renders the wide one-row-per-student gamification CSV. */
-  renderGamificationCsv(report: GroupGamificationReport): string {
+  /** Renders the wide one-row-per-student gamification CSV. Headers follow `lang`. */
+  renderGamificationCsv(
+    report: GroupGamificationReport,
+    lang: ReportLang = ReportLang.En,
+  ): string {
+    const csvLang = lang === ReportLang.Pl ? 'pl' : 'en';
     const activityHeaders = uniqueLabels(report.activities.map((activity) => ({
       id: activity.id,
       name: `${activity.stageName}${GROUP_REPORT_ACTIVITY_HEADER_SEPARATOR}${activity.name}`,
     })));
     const productHeaders = uniqueLabels(collectProductColumns(report));
+    const purchasedSuffix = csvLang === 'pl'
+      ? GROUP_REPORT_PURCHASED_COLUMN_SUFFIX
+      : GROUP_REPORT_PURCHASED_COLUMN_SUFFIX_BY_LANG.en;
+    const usedSuffix = csvLang === 'pl'
+      ? GROUP_REPORT_USED_COLUMN_SUFFIX
+      : GROUP_REPORT_USED_COLUMN_SUFFIX_BY_LANG.en;
     const header = [
-      ...GROUP_GAMIFICATION_CSV_LEADING_HEADERS,
+      ...GROUP_GAMIFICATION_CSV_LEADING_HEADERS_BY_LANG[csvLang],
       ...report.activities.map((activity) => activityHeaders.get(activity.id) ?? activity.name),
-      GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE,
-      GROUP_GAMIFICATION_CSV_BADGES,
+      GROUP_GAMIFICATION_CSV_ACTIVITIES_DONE_BY_LANG[csvLang],
+      GROUP_GAMIFICATION_CSV_BADGES_BY_LANG[csvLang],
       ...productHeaders.values(),
-      ...[...productHeaders.values()].map((name) => `${name}${GROUP_REPORT_PURCHASED_COLUMN_SUFFIX}`),
-      ...[...productHeaders.values()].map((name) => `${name}${GROUP_REPORT_USED_COLUMN_SUFFIX}`),
+      ...[...productHeaders.values()].map((name) => `${name}${purchasedSuffix}`),
+      ...[...productHeaders.values()].map((name) => `${name}${usedSuffix}`),
     ];
     const rows = report.students.map((student) => this.buildStudentCsvRow(student, report, productHeaders));
     return serializeCsv(header, rows);
@@ -196,7 +209,7 @@ export class GroupGamificationReportService {
   }
 
   /** Renders the shop CSV. A purchase log replaces the item table when the report includes purchases. */
-  renderShopCsv(report: GroupShopReport): string {
+  renderShopCsv(report: GroupShopReport, lang: ReportLang = ReportLang.En): string {
     if (report.purchases !== undefined) {
       const rows = report.purchases.map((entry) => [
         entry.at,
@@ -208,6 +221,7 @@ export class GroupGamificationReportService {
       ]);
       return serializeCsv([...GROUP_SHOP_PURCHASE_CSV_HEADERS], rows);
     }
+    const csvLang = lang === ReportLang.Pl ? 'pl' : 'en';
     const rows = report.items.map((item) => [
       item.itemId === null ? '' : String(item.itemId),
       item.name,
@@ -226,7 +240,7 @@ export class GroupGamificationReportService {
       String(item.buyers),
       item.lastPurchaseAt ?? '',
     ]);
-    return serializeCsv([...GROUP_SHOP_CSV_HEADERS], rows);
+    return serializeCsv([...GROUP_SHOP_CSV_HEADERS_BY_LANG[csvLang]], rows);
   }
 
   private async authorize(req: Request, groupId: number): Promise<void> {

@@ -1589,12 +1589,12 @@ Five group reports, each on its existing URL. No new paths. `format` is `csv`, `
 
 | Format | Content-Type |
 | --- | --- |
-| csv | `text/csv; charset=utf-8` |
+| csv | `text/csv; charset=utf-8` (gamification: `application/zip`) |
 | json | `application/json; charset=utf-8` |
 | xml | `application/xml; charset=utf-8` |
 | pdf | `application/pdf` |
 
-CSV stays `;`, UTF-8 BOM, CRLF, and a formula guard. Column headers are not translated.
+CSV stays `;`, UTF-8 BOM, CRLF, and a formula guard. Completions, stage, participant, and shop CSV headers stay English. The gamification CSV ZIP localizes file names and column headers by `lang`.
 
 **Errors:** `400` invalid `format` / `lang` / `detail` / `download`, or (gamification PDF only) an unknown rank id, unknown stage id, or `onlyIncomplete` other than `0` or `1`. `403` not allowed. `404` group, stage, or participant missing. `413` a PDF of more than 2000 students. CSV, JSON, and XML ignore the PDF filter query parameters.
 
@@ -1673,7 +1673,7 @@ JSON `group.id` is the **public** group id. Each student's `accountId` is the **
 }
 ```
 
-CSV is one row per student: `Student;Nickname;Rank;Currency;TotalEarned;Lives`, then one `1`/`0` column per activity named `<Stage> > <Activity>`, then `ActivitiesDone`, `Badges`, then one owned-quantity column per product, then `<name> (kupione)` and `<name> (użyte)`.
+`format=csv` is one ZIP (`raport-grupa-…zip` / `report-group-…zip`) with five CSVs: participants (the previous wide table), completions matrix, participant summaries, shop items, and statistics (`Sekcja;Wskaźnik;Wartość`). Inline JSON is unchanged. `download=1` JSON and XML add `shop` (with the purchase log) and `statistics` (group statistics without `cacheTtlSeconds`). Participant percent is `activities.completed / activities.total`.
 
 ### Group shop report
 **Endpoint:** `GET /api/groups/:groupId/reports/shop`
