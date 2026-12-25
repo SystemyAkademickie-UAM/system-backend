@@ -125,6 +125,7 @@ export class AdminOrganizationStorageService {
     for (const f of storageFiles) {
       usedBytes += f.size;
     }
+    usedBytes += await this.storageUsage.sumAttachmentBytes(organizationId);
     const availableBytes = Math.max(0, quotaBytes - usedBytes);
     const usagePercent = quotaBytes > 0
       ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10)
@@ -228,6 +229,7 @@ export class AdminOrganizationStorageService {
     for (const f of rawFiles) {
       usedBytes += f.size;
     }
+    usedBytes += await this.storageUsage.sumAttachmentBytes(organizationId);
     const availableBytes = Math.max(0, quotaBytes - usedBytes);
     const usagePercent = quotaBytes > 0
       ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10)

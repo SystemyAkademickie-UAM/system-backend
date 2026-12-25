@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { AuthAccessModule } from '../auth/access/auth-access.module';
 import { AuthTokenSessionModule } from '../auth/api-token/auth-token-session-module';
 import { LoginModule } from '../auth/login/login-module';
 import { SessionModule } from '../auth/session/session.module';
 import { AccountEntity } from '../database/entities/account.entity';
 import { DriveEntity } from '../database/entities/drive.entity';
+import { GroupAttachmentEntity } from '../database/entities/group-attachment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { GroupTemplateEntity } from '../database/entities/group-template.entity';
 import { IdpCertificateEntity } from '../database/entities/idp-certificate.entity';
@@ -14,6 +16,7 @@ import { OrganizationLogEntity } from '../database/entities/organization-log.ent
 import { PostEntity } from '../database/entities/post.entity';
 import { UserEntity } from '../database/entities/user.entity';
 import { DriveModule } from '../drive/drive-module';
+import { GroupAttachmentsModule } from '../group-attachments/group-attachments-module';
 import { UserRolesModule } from '../user-roles/user-roles-module';
 import { AdminAccessService } from './admin-access.service';
 import { AccountRemovalService } from './accounts/account-removal.service';
@@ -29,6 +32,8 @@ import { AdminOrganizationsController } from './organizations/admin-organization
 import { AdminOrganizationsService } from './organizations/admin-organizations.service';
 import { AdminOrganizationStorageController } from './storage/admin-organization-storage.controller';
 import { AdminOrganizationStorageService } from './storage/admin-organization-storage.service';
+import { AdminGroupStorageController } from './storage/admin-group-storage.controller';
+import { AdminGroupStorageService } from './storage/admin-group-storage.service';
 import { AdminGroupTemplatesAccessService } from './group-templates/admin-group-templates-access.service';
 import { AdminGroupTemplatesController } from './group-templates/admin-group-templates.controller';
 import { AdminGroupTemplatesRetentionService } from './group-templates/admin-group-templates-retention.service';
@@ -45,10 +50,13 @@ import { AdminGroupTemplatesService } from './group-templates/admin-group-templa
       GroupEntity,
       GroupTemplateEntity,
       DriveEntity,
+      GroupAttachmentEntity,
       OrganizationLogEntity,
       PostEntity,
     ]),
     DriveModule,
+    GroupAttachmentsModule,
+    AuthAccessModule,
     AuthTokenSessionModule,
     LoginModule,
     SessionModule,
@@ -62,6 +70,7 @@ import { AdminGroupTemplatesService } from './group-templates/admin-group-templa
     AdminManageableOrganizationsController,
     AdminOrganizationAccountsController,
     AdminOrganizationStorageController,
+    AdminGroupStorageController,
     AdminGroupTemplatesController,
   ],
   providers: [
@@ -72,6 +81,7 @@ import { AdminGroupTemplatesService } from './group-templates/admin-group-templa
     AdminOrganizationAccountRosterService,
     AccountRemovalService,
     AdminOrganizationStorageService,
+    AdminGroupStorageService,
     AdminGroupTemplatesAccessService,
     AdminGroupTemplatesService,
     AdminGroupTemplatesRetentionService,
