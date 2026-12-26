@@ -12,6 +12,7 @@ import { UserRolesModule } from '../user-roles/user-roles-module';
 import { OrganizationLogModule } from '../organization-log/organization-log.module';
 import { DriveController } from './drive-controller';
 import { DriveService } from './drive-service';
+import { GroupStorageUsageService } from './group-storage-usage.service';
 import { ImageOptimizerService } from './image-optimizer.service';
 import { OrganizationStorageUsageService } from './organization-storage-usage.service';
 import { StorageUsageController } from './storage-usage.controller';
@@ -31,7 +32,7 @@ import { StorageUsageController } from './storage-usage.controller';
     OrganizationLogModule,
   ],
   controllers: [DriveController, StorageUsageController],
-  providers: [DriveService, ImageOptimizerService, OrganizationStorageUsageService],
-  exports: [DriveService, OrganizationStorageUsageService],
+  providers: [DriveService, ImageOptimizerService, OrganizationStorageUsageService, GroupStorageUsageService],
+  exports: [DriveService, OrganizationStorageUsageService, GroupStorageUsageService],
 })
 export class DriveModule {}

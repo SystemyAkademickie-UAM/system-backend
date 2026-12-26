@@ -75,6 +75,15 @@ describe('AdminGroupStorageService', () => {
         })),
       } as never,
       attachmentsService as never,
+      {
+        getUsage: jest.fn(async () => ({
+          usedBytes: attachments.reduce((sum, row) => sum + row.sizeBytes, 0),
+          quotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+          availableBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+          usagePercent: 0,
+          maxFileBytes: 10485760,
+        })),
+      } as never,
       { findOne: jest.fn(async () => ({ id: ORGANIZATION_ID })) } as never,
       {
         find: jest.fn(async () => [{ id: 4, userId: 9, organizationId: ORGANIZATION_ID, role: 'lecturer' }]),
@@ -104,6 +113,54 @@ describe('AdminGroupStorageService', () => {
         groupQuotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
       },
     ]);
+  });
+
+  it('counts group entry images in the per-group used bytes', async () => {
+    const groupStorageUsage = {
+      getUsage: jest.fn(async () => ({
+        usedBytes: 150,
+        quotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+        availableBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES - 150,
+        usagePercent: 0,
+        maxFileBytes: 10485760,
+      })),
+    };
+    service = new AdminGroupStorageService(
+      { resolveSubjectFromRequest: jest.fn(async () => subject) } as never,
+      {
+        isSuper: (value: { activeRole: string | null }) => value.activeRole === 'super',
+        isOrgAdmin: (value: { activeRole: string | null; organizationId: number | null }, organizationId: number) => (
+          value.activeRole === 'administrator' && value.organizationId === organizationId
+        ),
+        groupOrganizationId: jest.fn(async () => groupOrgId),
+      } as never,
+      {
+        getUsage: jest.fn(async () => ({
+          quotaBytes: 104857600,
+          usedBytes: 150,
+          availableBytes: 104857450,
+          usagePercent: 0,
+          fileCount: 0,
+        })),
+      } as never,
+      attachmentsService as never,
+      groupStorageUsage as never,
+      { findOne: jest.fn(async () => ({ id: ORGANIZATION_ID })) } as never,
+      {
+        find: jest.fn(async () => [{ id: 4, userId: 9, organizationId: ORGANIZATION_ID, role: 'lecturer' }]),
+        findOne: jest.fn(async () => ({ id: 4, userId: 9 })),
+      } as never,
+      {
+        find: jest.fn(async () => [{ id: 9, name: 'Anna', surname: 'Nowak' }, { id: 7, name: 'Jan', surname: 'Kowalski' }]),
+        findOne: jest.fn(async () => ({ id: 9, name: 'Anna', surname: 'Nowak' })),
+      } as never,
+      {
+        find: jest.fn(async () => [{ id: GROUP_ID, name: 'efef', teacherAccountId: 4 }]),
+        findOne: jest.fn(async () => ({ id: GROUP_ID, name: 'efef', teacherAccountId: 4 })),
+      } as never,
+    );
+    const result = await service.listOrganizationGroups({} as Request, ORGANIZATION_ID);
+    expect(result.groups[0]?.attachmentBytes).toBe(150);
   });
 
   it('returns group files with uploader names', async () => {

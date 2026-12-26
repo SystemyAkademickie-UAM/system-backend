@@ -39,6 +39,15 @@ export const ORGANIZATION_STORAGE_ENTRY_REFERENCE_FILE_CAP = 500;
 /** HTTP body `code` when an upload would exceed the organization quota. */
 export const STORAGE_QUOTA_EXCEEDED_CODE = 'storage_quota_exceeded';
 
+/** Full usage percentage. */
+export const STORAGE_USAGE_PERCENT_MAX = 100;
+
+/** Multiplier that keeps one decimal place before dividing. */
+export const STORAGE_USAGE_PERCENT_TENTHS_SCALE = 1000;
+
+/** Divisor that restores one decimal place after rounding. */
+export const STORAGE_USAGE_PERCENT_TENTHS_DIVISOR = 10;
+
 /** HTTP body `code` when an administrator deletes a file that is a group banner. */
 export const STORAGE_FILE_IN_USE_CODE = 'file_in_use';
 

@@ -5,12 +5,12 @@ import { In, Repository } from 'typeorm';
 
 import { GroupAccessPolicy } from '../../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../../auth/session/session.service';
-import { GROUP_ATTACHMENT_GROUP_QUOTA_BYTES } from '../../constants/group-attachment-constants';
 import { LECTURER_ROLE_NAME } from '../../constants/role-name-constants';
 import { AccountEntity } from '../../database/entities/account.entity';
 import { GroupEntity } from '../../database/entities/group.entity';
 import { OrganizationEntity } from '../../database/entities/organization.entity';
 import { UserEntity } from '../../database/entities/user.entity';
+import { GroupStorageUsageService } from '../../drive/group-storage-usage.service';
 import { OrganizationStorageUsageService } from '../../drive/organization-storage-usage.service';
 import { GroupAttachmentsService } from '../../group-attachments/group-attachments-service';
 import type {
@@ -31,6 +31,7 @@ export class AdminGroupStorageService {
     private readonly groupAccessPolicy: GroupAccessPolicy,
     private readonly storageUsage: OrganizationStorageUsageService,
     private readonly attachmentsService: GroupAttachmentsService,
+    private readonly groupStorageUsage: GroupStorageUsageService,
     @InjectRepository(OrganizationEntity)
     private readonly organizationRepository: Repository<OrganizationEntity>,
     @InjectRepository(AccountEntity)
@@ -52,13 +53,14 @@ export class AdminGroupStorageService {
     const summaries = [];
     for (const group of groups) {
       const rows = await this.attachmentsService.listRowsForGroup(group.id);
+      const usage = await this.groupStorageUsage.getUsage(group.id);
       summaries.push({
         groupId: group.id,
         name: group.name,
         lecturerName: group.lecturerName,
-        attachmentBytes: rows.reduce((sum, row) => sum + Number(row.sizeBytes), 0),
+        attachmentBytes: usage.usedBytes,
         attachmentCount: rows.length,
-        groupQuotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+        groupQuotaBytes: usage.quotaBytes,
       });
     }
     return {
@@ -75,6 +77,7 @@ export class AdminGroupStorageService {
     await this.assertAdminAccess(req, organizationId);
     const group = await this.requireGroupInOrganization(organizationId, groupId);
     const rows = await this.attachmentsService.listRowsForGroup(groupId);
+    const usage = await this.groupStorageUsage.getUsage(groupId);
     const uploaderIds = [...new Set(rows.map((row) => row.uploaderUserId).filter((id): id is number => id !== null))];
     const uploaders = uploaderIds.length > 0
       ? await this.userRepository.find({ where: { id: In(uploaderIds) } })
@@ -84,9 +87,9 @@ export class AdminGroupStorageService {
       groupId: group.id,
       name: group.name,
       lecturerName: group.lecturerName,
-      attachmentBytes: rows.reduce((sum, row) => sum + Number(row.sizeBytes), 0),
+      attachmentBytes: usage.usedBytes,
       attachmentCount: rows.length,
-      groupQuotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+      groupQuotaBytes: usage.quotaBytes,
       files: rows.map((row) => ({
         id: row.id,
         originalFilename: row.originalFilename,

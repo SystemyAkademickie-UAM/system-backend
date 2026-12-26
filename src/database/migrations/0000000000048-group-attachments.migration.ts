@@ -23,9 +23,17 @@ CREATE INDEX IF NOT EXISTS idx_group_attachments_group_id
 
 CREATE INDEX IF NOT EXISTS idx_group_attachments_organization_id
   ON services.group_attachments (organization_id);
+
+ALTER TABLE services.drive
+  ADD COLUMN IF NOT EXISTS group_id integer REFERENCES education.groups(id) ON DELETE SET NULL;
+
+CREATE INDEX IF NOT EXISTS idx_drive_group_id
+  ON services.drive (group_id);
 `.trim();
 
 const DOWN_SQL = `
+DROP INDEX IF EXISTS services.idx_drive_group_id;
+ALTER TABLE services.drive DROP COLUMN IF EXISTS group_id;
 DROP INDEX IF EXISTS services.idx_group_attachments_organization_id;
 DROP INDEX IF EXISTS services.idx_group_attachments_group_id;
 DROP TABLE IF EXISTS services.group_attachments;

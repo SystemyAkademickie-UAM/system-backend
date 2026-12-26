@@ -1,5 +1,5 @@
-import { Controller, Get, HttpCode, HttpStatus, Req } from '@nestjs/common';
-import { ApiCookieAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, HttpCode, HttpStatus, Query, Req } from '@nestjs/common';
+import { ApiCookieAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { MAQ_SESSION_COOKIE_NAME } from '../constants/session-constants';
@@ -18,10 +18,11 @@ export class StorageUsageController {
   @Get('usage')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Storage quota and usage for the session organization (lecturer or administrator)',
+    summary: 'Storage quota and usage for the session organization, or one group when groupId is set',
   })
+  @ApiQuery({ name: 'groupId', required: false, description: 'Public group id' })
   @ApiOkResponse({ description: 'Quota, bytes used, and entry-image limits' })
-  getUsage(@Req() req: Request): Promise<StorageUsageResponse> {
-    return this.driveService.getStorageUsage(req);
+  getUsage(@Req() req: Request, @Query('groupId') groupId?: string): Promise<StorageUsageResponse> {
+    return this.driveService.getStorageUsage(req, groupId);
   }
 }
