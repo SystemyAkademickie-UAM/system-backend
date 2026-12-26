@@ -7,7 +7,14 @@ import { ForbiddenException, HttpException } from '@nestjs/common';
 import type { Request } from 'express';
 import sharp from 'sharp';
 
+import { SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH } from '../constants/database-entity-constants';
 import { DRIVE_MAX_FILE_BYTES } from '../constants/drive-service-constants';
+import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
+import {
+  GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+  GROUP_ATTACHMENT_GROUP_QUOTA_EXCEEDED_CODE,
+  GROUP_ATTACHMENT_MAX_FILE_BYTES,
+} from '../constants/group-attachment-constants';
 import { ENTRY_IMAGE_MAX_DIMENSION } from '../constants/image-optimizer-constants';
 import {
   ORGANIZATION_DEFAULT_STORAGE_QUOTA_BYTES,
@@ -19,6 +26,8 @@ import { ImageOptimizerService } from './image-optimizer.service';
 import { OrganizationStorageUsageService } from './organization-storage-usage.service';
 
 const ORGANIZATION_ID = 7;
+const INTERNAL_GROUP_ID = 12;
+const PUBLIC_GROUP_ID = INTERNAL_GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET;
 
 describe('DriveService entry uploads', () => {
   let storageRoot: string;
@@ -89,6 +98,26 @@ describe('DriveService entry uploads', () => {
         role === ADMINISTRATOR_ROLE_NAME ? isAdministrator : false
       )),
     };
+    const groupAccessPolicy = {
+      isSuper: () => false,
+      isOrgAdmin: () => isAdministrator,
+      lecturerAccountId: jest.fn(async () => (isLecturer ? 1 : null)),
+      assertCanManageGroup: jest.fn(async () => ORGANIZATION_ID),
+    };
+    const groupStorageUsage = {
+      getUsage: jest.fn(async (groupId: number) => {
+        const usedBytes = driveRows
+          .filter((row) => row['groupId'] === groupId)
+          .reduce((sum, row) => sum + Number(row['size']), 0);
+        return {
+          usedBytes,
+          quotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+          availableBytes: Math.max(0, GROUP_ATTACHMENT_GROUP_QUOTA_BYTES - usedBytes),
+          usagePercent: 0,
+          maxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
+        };
+      }),
+    };
     service = new DriveService(
       sessionService as never,
       userRolesService as never,
@@ -96,6 +125,8 @@ describe('DriveService entry uploads', () => {
       driveRepository as never,
       new ImageOptimizerService(),
       usage,
+      groupAccessPolicy as never,
+      groupStorageUsage as never,
     );
   });
 
@@ -113,6 +144,8 @@ describe('DriveService entry uploads', () => {
     const stored = await post(png, { purpose: 'entry' });
 
     expect(stored.mimeType).toBe('image/webp');
+    expect(stored.mimeType?.length ?? 0).toBeLessThanOrEqual(SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH);
+    expect(stored.mimeType?.length ?? 0).toBeGreaterThan(0);
     expect(stored.originalSize).toBe(png.length);
     expect(stored.size).toBeLessThan(png.length);
     expect(stored.width).toBe(180);
@@ -292,6 +325,53 @@ describe('DriveService entry uploads', () => {
     expect(servedAgain.buffer.equals(png)).toBe(true);
   });
 
+  it('accepts an entry image between the banner limit and the attachment limit', async () => {
+    const png = await pngLargerThan(DRIVE_MAX_FILE_BYTES);
+    expect(png.length).toBeGreaterThan(DRIVE_MAX_FILE_BYTES);
+    expect(png.length).toBeLessThanOrEqual(GROUP_ATTACHMENT_MAX_FILE_BYTES);
+
+    const stored = await post(png, { purpose: 'entry' });
+
+    expect(stored.statusCode).toBe(200);
+    expect(stored.originalSize).toBe(png.length);
+    expect(driveRows).toHaveLength(1);
+  });
+
+  it('returns 413 and writes nothing when an entry image exceeds the attachment limit', async () => {
+    const png = await pngLargerThan(GROUP_ATTACHMENT_MAX_FILE_BYTES);
+
+    try {
+      await post(png, { purpose: 'entry' });
+      throw new Error('expected size rejection');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'expected size rejection') {
+        throw error;
+      }
+      const httpError = error as HttpException;
+      expect(httpError.getStatus()).toBe(413);
+    }
+    await expect(readdir(join(storageRoot, 'drive', String(ORGANIZATION_ID)))).rejects.toThrow();
+    expect(driveRows).toHaveLength(0);
+  });
+
+  it('returns 413 and writes nothing when a banner exceeds the banner limit', async () => {
+    const png = await pngLargerThan(DRIVE_MAX_FILE_BYTES);
+    expect(png.length).toBeLessThanOrEqual(GROUP_ATTACHMENT_MAX_FILE_BYTES);
+
+    try {
+      await post(png, { purpose: 'banner' });
+      throw new Error('expected size rejection');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'expected size rejection') {
+        throw error;
+      }
+      const httpError = error as HttpException;
+      expect(httpError.getStatus()).toBe(413);
+    }
+    await expect(readdir(join(storageRoot, 'drive', String(ORGANIZATION_ID)))).rejects.toThrow();
+    expect(driveRows).toHaveLength(0);
+  });
+
   it('rejects an entry upload whose bytes are not a supported image', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     await expect(post(svg, { purpose: 'entry' }, 'diagram.png')).rejects.toBeInstanceOf(HttpException);
@@ -314,6 +394,7 @@ describe('DriveService entry uploads', () => {
       usedBytes: 25,
       availableBytes: quotaBytes - 25,
       maxFileSizeBytes: DRIVE_MAX_FILE_BYTES,
+      entryImageMaxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
       entryImageMaxDimension: ENTRY_IMAGE_MAX_DIMENSION,
     });
 
@@ -328,6 +409,33 @@ describe('DriveService entry uploads', () => {
     sessionOrganizationId = null;
     isLecturer = true;
     await expect(service.getStorageUsage({} as Request)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('saves groupId on an entry image and returns the unified group usage', async () => {
+    const png = await noisyPng(80, 60);
+    const stored = await post(png, { purpose: 'entry', groupId: PUBLIC_GROUP_ID });
+    expect(driveRows).toEqual([
+      expect.objectContaining({
+        ref: stored.driveRef,
+        groupId: INTERNAL_GROUP_ID,
+        organizationId: ORGANIZATION_ID,
+      }),
+    ]);
+    const groupUsage = await service.getStorageUsage({} as Request, String(PUBLIC_GROUP_ID));
+    expect(groupUsage).toMatchObject({
+      quotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+      usedBytes: stored.size,
+      maxFileSizeBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
+      entryImageMaxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
+    });
+  });
+
+  it('rejects an entry image that would exceed the group quota', async () => {
+    driveRows.push({ groupId: INTERNAL_GROUP_ID, size: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES, organizationId: ORGANIZATION_ID });
+    const png = await noisyPng(32, 32);
+    await expect(post(png, { purpose: 'entry', groupId: PUBLIC_GROUP_ID })).rejects.toMatchObject({
+      response: { code: GROUP_ATTACHMENT_GROUP_QUOTA_EXCEEDED_CODE },
+    });
   });
 
   function objectPath(ref: string): string {
@@ -382,4 +490,18 @@ async function noisyPng(width: number, height: number): Promise<Buffer> {
     raw[index * 3 + 2] = (index * 11) % 256;
   }
   return sharp(raw, { raw: { width, height, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer();
+}
+
+const SIZE_PROBE_STEP_PX = 200;
+const SIZE_PROBE_MAX_EDGE_PX = 4000;
+const SIZE_PROBE_START_EDGE_PX = 800;
+
+async function pngLargerThan(minBytes: number): Promise<Buffer> {
+  for (let edge = SIZE_PROBE_START_EDGE_PX; edge <= SIZE_PROBE_MAX_EDGE_PX; edge += SIZE_PROBE_STEP_PX) {
+    const png = await noisyPng(edge, edge);
+    if (png.length > minBytes) {
+      return png;
+    }
+  }
+  throw new Error(`Could not build a PNG larger than ${minBytes} bytes`);
 }

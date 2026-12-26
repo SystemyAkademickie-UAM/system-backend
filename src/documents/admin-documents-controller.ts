@@ -30,6 +30,7 @@ import {
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
+import { MULTER_FILENAME_CHARSET } from '../constants/multer-constants';
 import { MAQ_SESSION_COOKIE_NAME } from '../constants/session-constants';
 import {
   DOCUMENTS_CONTENT_TYPE,
@@ -128,6 +129,7 @@ export class AdminDocumentsController {
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(
     FileInterceptor('file', {
+      defParamCharset: MULTER_FILENAME_CHARSET,
       limits: { fileSize: DOCUMENTS_MAX_FILE_BYTES },
     }),
   )
@@ -154,6 +156,7 @@ export class AdminDocumentsController {
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(
     FileInterceptor('file', {
+      defParamCharset: MULTER_FILENAME_CHARSET,
       limits: { fileSize: DOCUMENTS_MAX_FILE_BYTES },
     }),
   )

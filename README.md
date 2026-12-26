@@ -53,8 +53,13 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `DELETE /api/groups/:id/post/:postId` — lecturer: delete post
 - `GET /api/groups/:groupId/student-profile` — student group-scoped profile → `{ "studentAccountId", "groupId", "bio", "lives", "currency", ... }`; see [docs/api.md](./docs/api.md)
 - `PUT /api/groups/:groupId/student-profile/bio` / `PATCH /api/groups/:groupId/student-profile/bio` / `DELETE /api/groups/:groupId/student-profile/bio` — enrolled student: create, edit, or delete own group profile bio (`bio`: string 1–500 chars or `null`)
-- `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`). `drive.purpose: "entry"` stores an optimized WebP; omit it for an unchanged banner. Quota is enforced. See [docs/api.md](./docs/api.md) and [docs/storage.md](./docs/storage.md)
-- `GET /api/storage/usage` — lecturer or administrator; quota and usage for the session organization
+- `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`). `drive.purpose: "entry"` stores an optimized WebP (same max size as group attachments); omit it for an unchanged banner (4 MiB). Quota is enforced. See [docs/api.md](./docs/api.md) and [docs/storage.md](./docs/storage.md)
+- `GET /api/storage/usage` — lecturer or administrator; quota and usage for the session organization, or for one group when `?groupId=` is the public group id
+- `POST /api/attachments` — group manager; `multipart` fields `file` and public `groupId` (or `?groupId=`) → attachment DTO with markdown `/attachments/<uuid>`
+- `GET /api/attachments?groupId=` — group manager; list attachments and unified group quota usage (attachments + entry images)
+- `GET /api/attachments/:attachmentId` — group reader; download the file (members only, not public)
+- `DELETE /api/attachments/:attachmentId` — group manager; delete one attachment
+- `GET /api/admin/organizations/:organizationId/groups/storage` — org admin or super; per-group attachment storage
 - `DELETE /api/admin/organizations/:organizationId/storage/files/:ref` — administrator; delete one stored file (`?force=true` when it is a group banner)
 - `POST /api/stages` — stage CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)
 - `POST /api/activities` — activity CRUD (method: post/modify/remove/retrieve); see [docs/api.md](./docs/api.md)

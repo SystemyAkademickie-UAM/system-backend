@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, open, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 
@@ -18,6 +18,7 @@ import {
 import { LECTURER_ROLE_NAME } from '../constants/role-name-constants';
 import { AccountEntity } from '../database/entities/account.entity';
 import { DriveEntity } from '../database/entities/drive.entity';
+import { GroupAttachmentEntity } from '../database/entities/group-attachment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
 import { OrganizationEntity } from '../database/entities/organization.entity';
 
@@ -87,7 +88,29 @@ export class OrganizationStorageUsageService {
     private readonly groupRepository: Repository<GroupEntity>,
     @InjectRepository(DriveEntity)
     private readonly driveRepository: Repository<DriveEntity>,
+    @Optional()
+    @InjectRepository(GroupAttachmentEntity)
+    private readonly groupAttachmentRepository?: Repository<GroupAttachmentEntity>,
   ) {}
+
+  /**
+   * Attachment bytes stored for one organization. Zero when the table is empty or the repository is absent.
+   */
+  async sumAttachmentBytes(organizationId: number): Promise<number> {
+    if (!this.groupAttachmentRepository) {
+      return 0;
+    }
+    try {
+      const raw = await this.groupAttachmentRepository
+        .createQueryBuilder('attachment')
+        .select('COALESCE(SUM(attachment.size_bytes), 0)', 'total')
+        .where('attachment.organization_id = :organizationId', { organizationId })
+        .getRawOne<{ total: string | number }>();
+      return Number(raw?.total) || 0;
+    } catch {
+      return 0;
+    }
+  }
 
   /**
    * Serializes check-and-write (and administrator delete) for one organization in this process.
@@ -237,6 +260,7 @@ export class OrganizationStorageUsageService {
     for (const file of files) {
       usedBytes += file.size;
     }
+    usedBytes += await this.sumAttachmentBytes(organizationId);
     const availableBytes = Math.max(0, quotaBytes - usedBytes);
     const usagePercent = quotaBytes > 0
       ? Math.min(100, Math.round((usedBytes / quotaBytes) * 1000) / 10)

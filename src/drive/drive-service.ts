@@ -11,6 +11,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
@@ -18,20 +19,28 @@ import { Repository } from 'typeorm';
 
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { DriveEntity } from '../database/entities/drive.entity';
+import { SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH } from '../constants/database-entity-constants';
 import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import {
   DRIVE_ALLOWED_IMAGE_MIME_TYPES,
   DRIVE_API_JSON_STATUS_FORBIDDEN,
   DRIVE_API_JSON_STATUS_OK,
   DRIVE_DEFAULT_ORGANIZATION_ID,
+  DRIVE_FILE_TOO_LARGE_MESSAGE,
   DRIVE_MAX_FILE_BYTES,
   DRIVE_MIME_SNIFF_BYTES,
   DRIVE_PURPOSE_BANNER,
   DRIVE_PURPOSE_ENTRY,
   resolveDriveStorageRoot,
 } from '../constants/drive-service-constants';
+import { toInternalGroupId } from '../constants/group-api-constants';
+import {
+  GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+  GROUP_ATTACHMENT_MAX_FILE_BYTES,
+} from '../constants/group-attachment-constants';
 import { ENTRY_IMAGE_MAX_DIMENSION, ENTRY_IMAGE_OUTPUT_MIME } from '../constants/image-optimizer-constants';
 import { STORAGE_QUOTA_EXCEEDED_CODE } from '../constants/organization-storage-constants';
+import { assertGroupAttachmentQuota } from '../group-attachments/group-attachment-quota';
 import {
   ORGANIZATION_LOG_CATEGORY_ORGANIZATION,
   ORGANIZATION_LOG_FILE_KIND_FILE,
@@ -42,6 +51,7 @@ import {
 import { ADMINISTRATOR_ROLE_NAME, LECTURER_ROLE_NAME } from '../constants/role-name-constants';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
 import { UserRolesService } from '../user-roles/user-roles-service';
+import { GroupStorageUsageService } from './group-storage-usage.service';
 import { ImageOptimizerService } from './image-optimizer.service';
 import { OrganizationStorageUsageService } from './organization-storage-usage.service';
 
@@ -57,6 +67,7 @@ type DriveCommandPayload = {
     size: number;
     organizationId?: number;
     purpose?: DrivePurpose;
+    groupId?: number;
   };
 };
 
@@ -77,6 +88,7 @@ export type StorageUsageResponse = {
   availableBytes: number;
   usagePercent: number;
   maxFileSizeBytes: number;
+  entryImageMaxFileBytes: number;
   entryImageMaxDimension: number;
 };
 
@@ -116,6 +128,7 @@ function parseDriveCommandJson(raw: unknown): DriveCommandPayload | null {
   const sizeValue = driveValue['size'];
   const organizationIdValue = driveValue['organizationId'];
   const purposeValue = driveValue['purpose'];
+  const groupIdValue = driveValue['groupId'];
   if (methodValue !== 'post' && methodValue !== 'remove') {
     return null;
   }
@@ -137,9 +150,20 @@ function parseDriveCommandJson(raw: unknown): DriveCommandPayload | null {
   ) {
     return null;
   }
+  if (
+    groupIdValue !== undefined &&
+    groupIdValue !== null &&
+    (typeof groupIdValue !== 'number' || !Number.isFinite(groupIdValue))
+  ) {
+    return null;
+  }
   const organizationId =
     typeof organizationIdValue === 'number' && Number.isFinite(organizationIdValue)
       ? organizationIdValue
+      : undefined;
+  const groupId =
+    typeof groupIdValue === 'number' && Number.isFinite(groupIdValue)
+      ? groupIdValue
       : undefined;
   return {
     auth: typeof authValue === 'string' ? authValue : undefined,
@@ -151,6 +175,7 @@ function parseDriveCommandJson(raw: unknown): DriveCommandPayload | null {
       purpose: purposeValue === DRIVE_PURPOSE_ENTRY || purposeValue === DRIVE_PURPOSE_BANNER
         ? purposeValue
         : undefined,
+      groupId,
     },
   };
 }
@@ -206,12 +231,17 @@ export class DriveService {
     @Optional() private readonly imageOptimizer?: ImageOptimizerService,
     @Optional() private readonly storageUsage?: OrganizationStorageUsageService,
     @Optional() private readonly groupAccessPolicy?: GroupAccessPolicy,
+    @Optional() private readonly groupStorageUsage?: GroupStorageUsageService,
   ) { }
 
   /**
    * Lecturer or organization-administrator usage for the session's own organization.
+   * When `groupIdRaw` is a public group id, returns the unified group quota instead.
    */
-  async getStorageUsage(req: Request): Promise<StorageUsageResponse> {
+  async getStorageUsage(req: Request, groupIdRaw?: string): Promise<StorageUsageResponse> {
+    if (groupIdRaw !== undefined && groupIdRaw !== '') {
+      return this.getGroupStorageUsage(req, groupIdRaw);
+    }
     const subject = await this.sessionService.resolveSubjectFromRequest(req);
     const organizationId = sessionOrganizationId(subject?.organizationId);
     if (subject === null || organizationId === null || !this.storageUsage) {
@@ -228,6 +258,7 @@ export class DriveService {
       availableBytes: usage.availableBytes,
       usagePercent: usage.usagePercent,
       maxFileSizeBytes: DRIVE_MAX_FILE_BYTES,
+      entryImageMaxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
       entryImageMaxDimension: ENTRY_IMAGE_MAX_DIMENSION,
     };
   }
@@ -251,7 +282,13 @@ export class DriveService {
       };
     }
     if (payload.drive.method === 'post') {
-      const stored = await this.postObject(organizationId, input.bannerFile, payload.drive.purpose);
+      const stored = await this.postObject(
+        organizationId,
+        input.bannerFile,
+        payload.drive.purpose,
+        subject,
+        payload.drive.groupId,
+      );
       const loggedMime = payload.drive.purpose === DRIVE_PURPOSE_ENTRY
         ? (stored.mimeType ?? '')
         : (input.bannerFile?.mimetype ?? stored.mimeType ?? '');
@@ -284,12 +321,18 @@ export class DriveService {
     organizationId: number,
     bannerFile: Express.Multer.File | undefined,
     purpose: DrivePurpose | undefined,
+    subject: SessionSubject,
+    publicGroupId: number | undefined,
   ): Promise<DriveHandleResponseBody> {
     if (!bannerFile) {
       throw new BadRequestException('banner file is required for method post');
     }
     const originalSize = bannerFile.buffer.length;
     const isEntry = purpose === DRIVE_PURPOSE_ENTRY;
+    this.assertDriveUploadSize(originalSize, isEntry);
+    const internalGroupId = isEntry && publicGroupId !== undefined
+      ? await this.resolveManagedGroupId(subject, publicGroupId)
+      : null;
     let bytes = bannerFile.buffer;
     let mimeType = detectMimeType(bannerFile.buffer);
     if (!isAllowedDriveImageMime(mimeType)) {
@@ -314,6 +357,9 @@ export class DriveService {
     const objectId = randomUUID();
     const absolutePath = buildAbsoluteDriveObjectPath(organizationId, objectId);
     await this.withOrganizationLock(organizationId, async () => {
+      if (internalGroupId !== null) {
+        await this.assertGroupQuota(internalGroupId, bytes.length);
+      }
       await this.assertQuota(organizationId, bytes.length);
       await mkdir(dirname(absolutePath), { recursive: true });
       await writeFile(absolutePath, bytes);
@@ -321,9 +367,10 @@ export class DriveService {
         await this.driveRepository?.save({
           ref: objectId,
           size: bytes.length,
-          mimeType: mimeType.slice(0, 32),
+          mimeType: mimeType.slice(0, SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH),
           createdAt: new Date(),
           organizationId,
+          groupId: internalGroupId,
         });
       } catch (error) {
         if (isEntry) {
@@ -355,6 +402,54 @@ export class DriveService {
       this.storageUsage?.invalidate(organizationId);
       return removed;
     });
+  }
+
+  private assertDriveUploadSize(originalSize: number, isEntry: boolean): void {
+    const maxBytes = isEntry ? GROUP_ATTACHMENT_MAX_FILE_BYTES : DRIVE_MAX_FILE_BYTES;
+    if (originalSize <= maxBytes) {
+      return;
+    }
+    throw new PayloadTooLargeException(DRIVE_FILE_TOO_LARGE_MESSAGE);
+  }
+
+  private async getGroupStorageUsage(req: Request, groupIdRaw: string): Promise<StorageUsageResponse> {
+    const subject = await this.sessionService.resolveSubjectFromRequest(req);
+    if (subject === null || !this.groupAccessPolicy || !this.groupStorageUsage) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const publicGroupId = Number(groupIdRaw);
+    if (!Number.isFinite(publicGroupId)) {
+      throw new BadRequestException('groupId must be a public group id');
+    }
+    const groupId = toInternalGroupId(publicGroupId);
+    await this.groupAccessPolicy.assertCanManageGroup(subject, groupId);
+    const usage = await this.groupStorageUsage.getUsage(groupId);
+    return {
+      quotaBytes: usage.quotaBytes,
+      usedBytes: usage.usedBytes,
+      availableBytes: usage.availableBytes,
+      usagePercent: usage.usagePercent,
+      maxFileSizeBytes: usage.maxFileBytes,
+      entryImageMaxFileBytes: usage.maxFileBytes,
+      entryImageMaxDimension: ENTRY_IMAGE_MAX_DIMENSION,
+    };
+  }
+
+  private async resolveManagedGroupId(subject: SessionSubject, publicGroupId: number): Promise<number> {
+    if (!this.groupAccessPolicy) {
+      throw new ForbiddenException('Not authorized');
+    }
+    const groupId = toInternalGroupId(publicGroupId);
+    await this.groupAccessPolicy.assertCanManageGroup(subject, groupId);
+    return groupId;
+  }
+
+  private async assertGroupQuota(groupId: number, requestedBytes: number): Promise<void> {
+    if (!this.groupStorageUsage) {
+      throw new BadRequestException('group storage usage is not available');
+    }
+    const usage = await this.groupStorageUsage.getUsage(groupId);
+    assertGroupAttachmentQuota(usage.usedBytes, GROUP_ATTACHMENT_GROUP_QUOTA_BYTES, requestedBytes);
   }
 
   private async assertQuota(organizationId: number, requestedBytes: number): Promise<void> {

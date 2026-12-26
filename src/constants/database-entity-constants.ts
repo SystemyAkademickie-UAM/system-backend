@@ -83,4 +83,4 @@ export const GAMIFICATION_RANK_NAME_MAX_LENGTH = 100;
 export const GAMIFICATION_ICON_MAX_LENGTH = 255;
 
 /** Max length for `services.drive.mime_type`. */
-export const SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH = 4;
+export const SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH = 64;

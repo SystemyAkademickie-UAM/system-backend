@@ -1788,6 +1788,7 @@ Response: `200 OK` with `Content-Type: image/png` and raw PNG bytes.
 | `drive.size` | number | Client-reported size. The response `size` is the stored byte length. |
 | `drive.organizationId` | number (optional) | Ignored. `post` and `remove` use the session organization only. |
 | `drive.purpose` | string (optional) | `entry` optimizes the upload (see below). Omit or send `banner` to store the bytes unchanged. |
+| `drive.groupId` | number (optional) | Public group id. Used only with `purpose: "entry"`. The stored row keeps the internal group id and the upload counts toward that group's 50 MiB quota as well as the organization quota. |
 
 A lecturer session with no organization is the same JSON `403` as a missing lecturer session. The upload is not written.
 
@@ -1797,7 +1798,7 @@ On **`post`**, the server writes the file to:
 
 using a new random UUID as the filename (and returns that value as `driveRef`).
 
-**`purpose: "entry"`** accepts only PNG, JPEG, GIF, and WebP (magic bytes, not the filename). The stored file is always a WebP: EXIF orientation is applied, metadata is removed, and the image is resized to fit inside 1600×1600 without enlargement. Animated GIF/WebP stays animated WebP, up to 200 frames. The stored size is what counts against the organization quota. See [storage.md](./storage.md).
+**`purpose: "entry"`** accepts only PNG, JPEG, GIF, and WebP (magic bytes, not the filename). The stored file is always a WebP: EXIF orientation is applied, metadata is removed, and the image is resized to fit inside 1600×1600 without enlargement. Animated GIF/WebP stays animated WebP, up to 200 frames. The stored size is what counts against the organization quota. When `drive.groupId` is set, the caller must manage that group, `services.drive.group_id` is saved, and the same stored size also counts against the group quota (`GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`). See [storage.md](./storage.md).
 
 **`purpose` omitted or `"banner"`** stores the uploaded bytes unchanged. The quota check still applies. Preset gallery banners and color banners do not call this endpoint.
 
@@ -1820,7 +1821,9 @@ Every upload checks the organization quota **before** the file is written. If `u
 
 | HTTP | `code` | When |
 | ---: | ------ | ---- |
+| `413` | | The file is larger than the limit for that `purpose`: entry images use `GROUP_ATTACHMENT_MAX_FILE_BYTES` (default 10 MiB); banners use `DRIVE_MAX_FILE_BYTES` (default 4 MiB). Multer rejects anything above the larger of those two limits. |
 | `413` | `storage_quota_exceeded` | `usedBytes + requestedBytes` would exceed the organization quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. Nothing is stored. |
+| `413` | `group_storage_quota_exceeded` | `purpose` is `entry` with `groupId`, and the group's attachments plus entry images plus this file would exceed the group quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. Nothing is stored. |
 | `415` | `unsupported_image_type` | `purpose` is `entry` and the bytes are not PNG, JPEG, GIF, or WebP. |
 | `422` | `image_dimensions_too_large` | `purpose` is `entry` and the image exceeds 40,000,000 pixels. |
 | `422` | `image_too_many_frames` | `purpose` is `entry` and an animation has more than 200 frames. |
@@ -1832,17 +1835,20 @@ Every upload checks the organization quota **before** the file is written. If `u
 
 Not under `/api/drive`, because `GET /api/drive/:driveRef` would treat `usage` as an object id.
 
-**Authorization:** lecturer or administrator session for the caller's own organization. A student, or a session with no organization, receives `403`.
+Optional query `groupId` is the public group id. When it is present, the response is the unified group quota (attachments + entry images of that group) instead of the organization quota.
+
+**Authorization:** lecturer or administrator session for the caller's own organization. A student, or a session with no organization, receives `403`. With `groupId`, the caller must also manage that group (`assertCanManageGroup`).
 
 **Response:** `200 OK`
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `quotaBytes` | integer | Organization quota (`auth.organizations.storage_quota_bytes`, otherwise the configured default). |
-| `usedBytes` | integer | Bytes currently counted. See [storage.md](./storage.md). |
+| `quotaBytes` | integer | Organization quota, or the group quota (`GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`, default 50 MiB) when `groupId` is set. |
+| `usedBytes` | integer | Bytes currently counted. Organization usage is described in [storage.md](./storage.md). Group usage is attachment bytes plus `services.drive.size` for that group. |
 | `availableBytes` | integer | `max(0, quotaBytes - usedBytes)`. |
 | `usagePercent` | number | `0`–`100`, one decimal. |
-| `maxFileSizeBytes` | integer | Multipart upload limit (`DRIVE_MAX_FILE_BYTES`, default 4 MiB). |
+| `maxFileSizeBytes` | integer | Banner upload limit (`DRIVE_MAX_FILE_BYTES`, default 4 MiB), or the shared file limit when `groupId` is set. |
+| `entryImageMaxFileBytes` | integer | Entry-image upload limit. Same value as group attachments (`GROUP_ATTACHMENT_MAX_FILE_BYTES`, default 10 MiB). |
 | `entryImageMaxDimension` | integer | Longest side of a stored entry image (`1600`). |
 
 The scan behind this response is read-only. It does not copy or rewrite files.
@@ -1875,6 +1881,110 @@ Missing file and missing row are success (`releasedBytes: 0`), not an error. A r
 | ----- | ---- | ----------- |
 | `usedInEntries` | integer (optional) | Posts of this organization's groups whose content contains `drive:<ref>`. Present for the first 500 files. |
 | `usedAsBanner` | boolean | `true` when a group in this organization uses the file as `image_ref`. |
+
+---
+
+## Group attachments (Markdown files)
+
+Lecturers attach files to a group so post Markdown can link them. Unlike `drive:<uuid>` images, these files are **not** public: only members of that group (and the group's managers) can download them. The API stores the Markdown source only; it does not render it.
+
+Upload and list take the public group id (internal id + `100000`) as multipart/`query` `groupId`. Download and delete take only the attachment UUID; the backend loads `groupId` from `services.group_attachments`. The DTO `groupId` stays the public id. Markdown `url` is `/attachments/<uuid>`. Admin group-storage routes keep the internal database id returned by `GET /api/admin/organizations/:organizationId/groups/storage`.
+
+Allowed extensions: `png`, `jpg`, `jpeg`, `gif`, `webp`, `pdf`, `txt`, `csv`, `md`, `zip`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`. The extension must match the file bytes. SVG, HTML/XML, and executables are rejected even when renamed. The stored MIME type comes from that detection, never from the client's `Content-Type`.
+
+Default limits: **10 MiB** per file (`GROUP_ATTACHMENT_MAX_FILE_BYTES`) and **50 MiB** per group (`GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`). The group quota counts attachment bytes plus entry images stored in `services.drive` for that group. Those bytes also count toward the organization quota.
+
+Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `GroupAccessPolicy` (`activeRole` + session organization). Posts currently answer a missing session with HTTP `200` and an error code; these endpoints answer **`403`**. An unknown group is **`403`** (`Group not found`), the same status `GroupAccessPolicy` already uses.
+
+### Attachment DTO
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `id` | uuid | Attachment id. |
+| `groupId` | integer | Public group id that owns the file (internal id + `100000`). |
+| `originalFilename` | string | Sanitized display name (path, quotes, and control characters removed; max 255). |
+| `mimeType` | string | Detected MIME type. |
+| `sizeBytes` | integer | Stored byte length. |
+| `createdAt` | string | ISO-8601 timestamp. |
+| `uploaderUserId` | integer or null | `auth.users.id` of the uploader. |
+| `url` | string | `/attachments/<id>`. |
+| `markdown` | string | Ready-to-paste snippet. Raster images (`png`/`jpg`/`jpeg`/`gif`/`webp`): `![<name without extension>](<url>)`. Everything else: `[<originalFilename>](<url>)`. `[`, `]`, `(`, and `)` in the label are escaped. |
+
+### Upload
+
+**Endpoint:** `POST /api/attachments`
+
+**Authorization:** lecturer who owns the group, organization administrator of the group's organization, or super (`assertCanManageGroup`).
+
+**Body:** `multipart/form-data`, fields `file` and public `groupId`. `groupId` may also be sent as `?groupId=`.
+
+**Response:** `201 Created` with the attachment DTO.
+
+**Errors:**
+
+| HTTP | `code` | When |
+| ---: | ------ | ---- |
+| `400` | | Multipart field `file` is missing. |
+| `400` | `unsupported_file_type` | Extension or bytes are not allowed. Nothing is stored. |
+| `403` | | No session, or the caller cannot manage the group. |
+| `413` | `file_too_large` | File exceeds the per-file limit (`GROUP_ATTACHMENT_MAX_FILE_BYTES`, default 10 MiB; also used for post entry images), including Multer `LIMIT_FILE_SIZE`. |
+| `413` | `group_storage_quota_exceeded` | Group attachment bytes + group entry-image bytes + this file would exceed the group quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. |
+| `413` | `storage_quota_exceeded` | Organization quota would be exceeded. Same body as drive uploads. |
+
+### List
+
+**Endpoint:** `GET /api/attachments?groupId=<publicGroupId>`
+
+**Authorization:** same managers as upload.
+
+**Response:** `200 OK`
+
+```json
+{ "items": [], "usedBytes": 1048576, "quotaBytes": 52428800, "fileCount": 3, "maxFileBytes": 10485760 }
+```
+
+`items` are attachment DTOs, newest first.
+
+### Download
+
+**Endpoint:** `GET /api/attachments/:attachmentId`
+
+**Authorization:** any reader of the attachment's group (`assertCanReadGroup`: managers and enrolled students). The session is required before the row lookup.
+
+`:attachmentId` must be a UUID (`400` otherwise). A missing row or a missing file on disk is `404`.
+
+**Response headers:**
+
+| Header | Value |
+| ------ | ----- |
+| `Content-Type` | Stored MIME type. |
+| `X-Content-Type-Options` | `nosniff` |
+| `Cache-Control` | `private, no-store` |
+| `Content-Security-Policy` | `default-src 'none'; sandbox` |
+| `Content-Disposition` | `inline` for PNG, JPEG, GIF, WebP, and PDF; `attachment` otherwise. UTF-8 names use RFC 8187 `filename*`. |
+
+### Delete
+
+**Endpoint:** `DELETE /api/attachments/:attachmentId`
+
+**Authorization:** same managers as upload.
+
+**Response:** `200 OK` `{ "releasedBytes": 482113, "usedBytes": 0 }`
+
+The database row is removed first, then the file. A missing file on disk is not an error. Markdown that still links the URL is left unchanged.
+
+### Admin group storage
+
+Access: super, or an organization administrator whose session organization equals `:organizationId`, decided by `activeRole`. An administrator acting as `student` has no admin rights. An admin of organization A never sees organization B.
+
+| Method | Path | Result |
+| ------ | ---- | ------ |
+| `GET` | `/api/admin/organizations/:organizationId/groups/storage` | `{ organization: { quotaBytes, usedBytes }, groups: [{ groupId, name, lecturerName, attachmentBytes, attachmentCount, groupQuotaBytes }] }` |
+| `GET` | `/api/admin/organizations/:organizationId/groups/:groupId/storage` | Group totals plus `files`: `{ id, originalFilename, mimeType, sizeBytes, createdAt, uploaderUserId, uploaderName }` |
+| `DELETE` | `/api/admin/organizations/:organizationId/groups/:groupId/storage/files/:attachmentId` | `{ releasedBytes, usedBytes }`. Already gone → `200` with `releasedBytes: 0`. |
+| `DELETE` | `/api/admin/organizations/:organizationId/groups/:groupId/storage` | Bulk clean: `{ deletedCount, releasedBytes }` |
+
+A group that is not in `:organizationId` is `404`. These endpoints delete attachment rows and files only. Drive files and banners are left unchanged.
 
 ---
 
