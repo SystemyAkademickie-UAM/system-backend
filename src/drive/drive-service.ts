@@ -11,6 +11,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
@@ -25,12 +26,14 @@ import {
   DRIVE_API_JSON_STATUS_FORBIDDEN,
   DRIVE_API_JSON_STATUS_OK,
   DRIVE_DEFAULT_ORGANIZATION_ID,
+  DRIVE_FILE_TOO_LARGE_MESSAGE,
   DRIVE_MAX_FILE_BYTES,
   DRIVE_MIME_SNIFF_BYTES,
   DRIVE_PURPOSE_BANNER,
   DRIVE_PURPOSE_ENTRY,
   resolveDriveStorageRoot,
 } from '../constants/drive-service-constants';
+import { GROUP_ATTACHMENT_MAX_FILE_BYTES } from '../constants/group-attachment-constants';
 import { ENTRY_IMAGE_MAX_DIMENSION, ENTRY_IMAGE_OUTPUT_MIME } from '../constants/image-optimizer-constants';
 import { STORAGE_QUOTA_EXCEEDED_CODE } from '../constants/organization-storage-constants';
 import {
@@ -78,6 +81,7 @@ export type StorageUsageResponse = {
   availableBytes: number;
   usagePercent: number;
   maxFileSizeBytes: number;
+  entryImageMaxFileBytes: number;
   entryImageMaxDimension: number;
 };
 
@@ -229,6 +233,7 @@ export class DriveService {
       availableBytes: usage.availableBytes,
       usagePercent: usage.usagePercent,
       maxFileSizeBytes: DRIVE_MAX_FILE_BYTES,
+      entryImageMaxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
       entryImageMaxDimension: ENTRY_IMAGE_MAX_DIMENSION,
     };
   }
@@ -291,6 +296,7 @@ export class DriveService {
     }
     const originalSize = bannerFile.buffer.length;
     const isEntry = purpose === DRIVE_PURPOSE_ENTRY;
+    this.assertDriveUploadSize(originalSize, isEntry);
     let bytes = bannerFile.buffer;
     let mimeType = detectMimeType(bannerFile.buffer);
     if (!isAllowedDriveImageMime(mimeType)) {
@@ -356,6 +362,14 @@ export class DriveService {
       this.storageUsage?.invalidate(organizationId);
       return removed;
     });
+  }
+
+  private assertDriveUploadSize(originalSize: number, isEntry: boolean): void {
+    const maxBytes = isEntry ? GROUP_ATTACHMENT_MAX_FILE_BYTES : DRIVE_MAX_FILE_BYTES;
+    if (originalSize <= maxBytes) {
+      return;
+    }
+    throw new PayloadTooLargeException(DRIVE_FILE_TOO_LARGE_MESSAGE);
   }
 
   private async assertQuota(organizationId: number, requestedBytes: number): Promise<void> {

@@ -9,6 +9,7 @@ import sharp from 'sharp';
 
 import { SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH } from '../constants/database-entity-constants';
 import { DRIVE_MAX_FILE_BYTES } from '../constants/drive-service-constants';
+import { GROUP_ATTACHMENT_MAX_FILE_BYTES } from '../constants/group-attachment-constants';
 import { ENTRY_IMAGE_MAX_DIMENSION } from '../constants/image-optimizer-constants';
 import {
   ORGANIZATION_DEFAULT_STORAGE_QUOTA_BYTES,
@@ -295,6 +296,53 @@ describe('DriveService entry uploads', () => {
     expect(servedAgain.buffer.equals(png)).toBe(true);
   });
 
+  it('accepts an entry image between the banner limit and the attachment limit', async () => {
+    const png = await pngLargerThan(DRIVE_MAX_FILE_BYTES);
+    expect(png.length).toBeGreaterThan(DRIVE_MAX_FILE_BYTES);
+    expect(png.length).toBeLessThanOrEqual(GROUP_ATTACHMENT_MAX_FILE_BYTES);
+
+    const stored = await post(png, { purpose: 'entry' });
+
+    expect(stored.statusCode).toBe(200);
+    expect(stored.originalSize).toBe(png.length);
+    expect(driveRows).toHaveLength(1);
+  });
+
+  it('returns 413 and writes nothing when an entry image exceeds the attachment limit', async () => {
+    const png = await pngLargerThan(GROUP_ATTACHMENT_MAX_FILE_BYTES);
+
+    try {
+      await post(png, { purpose: 'entry' });
+      throw new Error('expected size rejection');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'expected size rejection') {
+        throw error;
+      }
+      const httpError = error as HttpException;
+      expect(httpError.getStatus()).toBe(413);
+    }
+    await expect(readdir(join(storageRoot, 'drive', String(ORGANIZATION_ID)))).rejects.toThrow();
+    expect(driveRows).toHaveLength(0);
+  });
+
+  it('returns 413 and writes nothing when a banner exceeds the banner limit', async () => {
+    const png = await pngLargerThan(DRIVE_MAX_FILE_BYTES);
+    expect(png.length).toBeLessThanOrEqual(GROUP_ATTACHMENT_MAX_FILE_BYTES);
+
+    try {
+      await post(png, { purpose: 'banner' });
+      throw new Error('expected size rejection');
+    } catch (error) {
+      if (error instanceof Error && error.message === 'expected size rejection') {
+        throw error;
+      }
+      const httpError = error as HttpException;
+      expect(httpError.getStatus()).toBe(413);
+    }
+    await expect(readdir(join(storageRoot, 'drive', String(ORGANIZATION_ID)))).rejects.toThrow();
+    expect(driveRows).toHaveLength(0);
+  });
+
   it('rejects an entry upload whose bytes are not a supported image', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
     await expect(post(svg, { purpose: 'entry' }, 'diagram.png')).rejects.toBeInstanceOf(HttpException);
@@ -317,6 +365,7 @@ describe('DriveService entry uploads', () => {
       usedBytes: 25,
       availableBytes: quotaBytes - 25,
       maxFileSizeBytes: DRIVE_MAX_FILE_BYTES,
+      entryImageMaxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
       entryImageMaxDimension: ENTRY_IMAGE_MAX_DIMENSION,
     });
 
@@ -385,4 +434,18 @@ async function noisyPng(width: number, height: number): Promise<Buffer> {
     raw[index * 3 + 2] = (index * 11) % 256;
   }
   return sharp(raw, { raw: { width, height, channels: 3 } }).png({ compressionLevel: 0 }).toBuffer();
+}
+
+const SIZE_PROBE_STEP_PX = 200;
+const SIZE_PROBE_MAX_EDGE_PX = 4000;
+const SIZE_PROBE_START_EDGE_PX = 800;
+
+async function pngLargerThan(minBytes: number): Promise<Buffer> {
+  for (let edge = SIZE_PROBE_START_EDGE_PX; edge <= SIZE_PROBE_MAX_EDGE_PX; edge += SIZE_PROBE_STEP_PX) {
+    const png = await noisyPng(edge, edge);
+    if (png.length > minBytes) {
+      return png;
+    }
+  }
+  throw new Error(`Could not build a PNG larger than ${minBytes} bytes`);
 }

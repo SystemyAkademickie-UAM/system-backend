@@ -39,6 +39,8 @@ The file list for one organization is cached for 10 seconds in this process. Quo
 
 Only PNG, JPEG, GIF, and WebP magic bytes are accepted for `entry`. SVG and any other type are rejected. A decoded image over 40,000,000 pixels is rejected. An animation over 200 frames is rejected. The filename is not trusted.
 
+Entry-image uploads share the group-attachment size limit (`GROUP_ATTACHMENT_MAX_FILE_BYTES`, default 10 MiB). Banner uploads stay on `DRIVE_MAX_FILE_BYTES` (default 4 MiB). `POST /api/drive` accepts multipart files up to the larger of those two limits, then rejects a banner that is over the banner limit.
+
 `services.drive.size`, `mime_type`, and the quota all use the stored bytes. For an entry image that is the optimized WebP, not the upload. Re-encoding always runs, even when the WebP is slightly larger, because metadata must be removed.
 
 At most two entry optimizations run at once in this process. sharp itself uses one libvips thread (`sharp.concurrency(1)`).
