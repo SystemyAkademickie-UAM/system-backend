@@ -7,6 +7,7 @@ import { ForbiddenException, HttpException } from '@nestjs/common';
 import type { Request } from 'express';
 import sharp from 'sharp';
 
+import { SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH } from '../constants/database-entity-constants';
 import { DRIVE_MAX_FILE_BYTES } from '../constants/drive-service-constants';
 import { ENTRY_IMAGE_MAX_DIMENSION } from '../constants/image-optimizer-constants';
 import {
@@ -113,6 +114,8 @@ describe('DriveService entry uploads', () => {
     const stored = await post(png, { purpose: 'entry' });
 
     expect(stored.mimeType).toBe('image/webp');
+    expect(stored.mimeType?.length ?? 0).toBeLessThanOrEqual(SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH);
+    expect(stored.mimeType?.length ?? 0).toBeGreaterThan(0);
     expect(stored.originalSize).toBe(png.length);
     expect(stored.size).toBeLessThan(png.length);
     expect(stored.width).toBe(180);

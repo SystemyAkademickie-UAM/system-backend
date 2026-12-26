@@ -1,6 +1,10 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
+// allow-destructive: widen services.drive.mime_type from varchar(4) to varchar(64) so image/webp fits
+
 const UP_SQL = `
+ALTER TABLE services.drive ALTER COLUMN mime_type TYPE varchar(64);
+
 CREATE TABLE IF NOT EXISTS services.group_attachments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   group_id integer NOT NULL REFERENCES education.groups(id) ON DELETE CASCADE,
