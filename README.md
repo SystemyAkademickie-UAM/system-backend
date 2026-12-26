@@ -53,7 +53,7 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `DELETE /api/groups/:id/post/:postId` — lecturer: delete post
 - `GET /api/groups/:groupId/student-profile` — student group-scoped profile → `{ "studentAccountId", "groupId", "bio", "lives", "currency", ... }`; see [docs/api.md](./docs/api.md)
 - `PUT /api/groups/:groupId/student-profile/bio` / `PATCH /api/groups/:groupId/student-profile/bio` / `DELETE /api/groups/:groupId/student-profile/bio` — enrolled student: create, edit, or delete own group profile bio (`bio`: string 1–500 chars or `null`)
-- `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`). `drive.purpose: "entry"` stores an optimized WebP; omit it for an unchanged banner. Quota is enforced. See [docs/api.md](./docs/api.md) and [docs/storage.md](./docs/storage.md)
+- `POST /api/drive` — lecturer session; `multipart/form-data` fields `json` (string) and `banner` (file for `post`). `drive.purpose: "entry"` stores an optimized WebP (same max size as group attachments); omit it for an unchanged banner (4 MiB). Quota is enforced. See [docs/api.md](./docs/api.md) and [docs/storage.md](./docs/storage.md)
 - `GET /api/storage/usage` — lecturer or administrator; quota and usage for the session organization
 - `POST /api/attachments` — group manager; `multipart` fields `file` and public `groupId` (or `?groupId=`) → attachment DTO with markdown `/attachments/<uuid>`
 - `GET /api/attachments?groupId=` — group manager; list attachments and group quota usage

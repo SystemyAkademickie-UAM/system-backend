@@ -1820,6 +1820,7 @@ Every upload checks the organization quota **before** the file is written. If `u
 
 | HTTP | `code` | When |
 | ---: | ------ | ---- |
+| `413` | | The file is larger than the limit for that `purpose`: entry images use `GROUP_ATTACHMENT_MAX_FILE_BYTES` (default 10 MiB); banners use `DRIVE_MAX_FILE_BYTES` (default 4 MiB). Multer rejects anything above the larger of those two limits. |
 | `413` | `storage_quota_exceeded` | `usedBytes + requestedBytes` would exceed the organization quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. Nothing is stored. |
 | `415` | `unsupported_image_type` | `purpose` is `entry` and the bytes are not PNG, JPEG, GIF, or WebP. |
 | `422` | `image_dimensions_too_large` | `purpose` is `entry` and the image exceeds 40,000,000 pixels. |
@@ -1842,7 +1843,8 @@ Not under `/api/drive`, because `GET /api/drive/:driveRef` would treat `usage` a
 | `usedBytes` | integer | Bytes currently counted. See [storage.md](./storage.md). |
 | `availableBytes` | integer | `max(0, quotaBytes - usedBytes)`. |
 | `usagePercent` | number | `0`–`100`, one decimal. |
-| `maxFileSizeBytes` | integer | Multipart upload limit (`DRIVE_MAX_FILE_BYTES`, default 4 MiB). |
+| `maxFileSizeBytes` | integer | Banner upload limit (`DRIVE_MAX_FILE_BYTES`, default 4 MiB). |
+| `entryImageMaxFileBytes` | integer | Entry-image upload limit. Same value as group attachments (`GROUP_ATTACHMENT_MAX_FILE_BYTES`, default 10 MiB). |
 | `entryImageMaxDimension` | integer | Longest side of a stored entry image (`1600`). |
 
 The scan behind this response is read-only. It does not copy or rewrite files.
@@ -1921,7 +1923,7 @@ Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `Grou
 | `400` | | Multipart field `file` is missing. |
 | `400` | `unsupported_file_type` | Extension or bytes are not allowed. Nothing is stored. |
 | `403` | | No session, or the caller cannot manage the group. |
-| `413` | `file_too_large` | File exceeds the per-file limit (including Multer `LIMIT_FILE_SIZE`). |
+| `413` | `file_too_large` | File exceeds the per-file limit (`GROUP_ATTACHMENT_MAX_FILE_BYTES`, default 10 MiB; also used for post entry images), including Multer `LIMIT_FILE_SIZE`. |
 | `413` | `group_storage_quota_exceeded` | Group attachment bytes + this file would exceed the group quota. Body also includes `quotaBytes`, `usedBytes`, `availableBytes`, `requestedBytes`. |
 | `413` | `storage_quota_exceeded` | Organization quota would be exceeded. Same body as drive uploads. |
 
