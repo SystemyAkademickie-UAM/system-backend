@@ -21,6 +21,7 @@ import { SessionService, type SessionSubject } from '../auth/session/session.ser
 import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import {
   GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+  GROUP_ATTACHMENT_MARKDOWN_PATH_PREFIX,
   GROUP_ATTACHMENT_MAX_FILE_BYTES,
   GROUP_ATTACHMENT_MISSING_FILE_MESSAGE,
   GROUP_ATTACHMENT_UNSUPPORTED_TYPE_CODE,
@@ -184,17 +185,11 @@ export class GroupAttachmentsService {
 
   async openForDownload(
     req: Request,
-    groupId: number,
     attachmentId: string,
   ): Promise<GroupAttachmentDownload> {
     const subject = await this.requireSubject(req);
-    await this.groupAccessPolicy.assertCanReadGroup(subject, groupId);
-    const row = await this.attachmentRepository.findOne({
-      where: { id: attachmentId, groupId },
-    });
-    if (row === null) {
-      throw new NotFoundException('Attachment not found');
-    }
+    const row = await this.requireAttachment(attachmentId);
+    await this.groupAccessPolicy.assertCanReadGroup(subject, row.groupId);
     const absolutePath = resolveGroupAttachmentPath(row.organizationId, row.groupId, row.storedKey);
     if (!existsSync(absolutePath)) {
       throw new NotFoundException('Attachment not found');
@@ -209,17 +204,16 @@ export class GroupAttachmentsService {
 
   async deleteForManager(
     req: Request,
-    groupId: number,
     attachmentId: string,
   ): Promise<GroupAttachmentDeleteDto> {
     const subject = await this.requireSubject(req);
-    await this.groupAccessPolicy.assertCanManageGroup(subject, groupId);
-    const organizationId = await this.requireGroupOrganizationId(groupId);
-    const removal = await this.removeAttachment(organizationId, groupId, attachmentId);
+    const row = await this.requireAttachment(attachmentId);
+    await this.groupAccessPolicy.assertCanManageGroup(subject, row.groupId);
+    const removal = await this.removeAttachment(row.organizationId, row.groupId, attachmentId);
     if (removal.originalFilename === null) {
       throw new NotFoundException('Attachment not found');
     }
-    await this.logRemoval(groupId, removal);
+    await this.logRemoval(row.groupId, removal);
     return { releasedBytes: removal.releasedBytes, usedBytes: removal.usedBytes };
   }
 
@@ -310,7 +304,7 @@ export class GroupAttachmentsService {
     uploaderUserId: number | null;
   }): GroupAttachmentDto {
     const publicGroupId = row.groupId + GROUP_RESPONSE_GROUP_ID_OFFSET;
-    const url = `/api/groups/${publicGroupId}/attachments/${row.id}`;
+    const url = `${GROUP_ATTACHMENT_MARKDOWN_PATH_PREFIX}${row.id}`;
     return {
       id: row.id,
       groupId: publicGroupId,
@@ -353,5 +347,15 @@ export class GroupAttachmentsService {
       throw new ForbiddenException('Group not found');
     }
     return organizationId;
+  }
+
+  private async requireAttachment(attachmentId: string): Promise<GroupAttachmentEntity> {
+    const row = await this.attachmentRepository.findOne({
+      where: { id: attachmentId },
+    });
+    if (row === null) {
+      throw new NotFoundException('Attachment not found');
+    }
+    return row;
   }
 }

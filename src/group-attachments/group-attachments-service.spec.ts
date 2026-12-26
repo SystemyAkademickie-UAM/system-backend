@@ -137,11 +137,17 @@ describe('GroupAttachmentsService', () => {
     expect(stored.originalFilename).toBe('Sylabus.pdf');
     expect(stored.mimeType).toBe('application/pdf');
     expect(stored.groupId).toBe(GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET);
-    expect(stored.markdown).toBe(
-      `[Sylabus.pdf](/api/groups/${GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET}/attachments/${stored.id})`,
-    );
+    expect(stored.url).toBe(`/attachments/${stored.id}`);
+    expect(stored.markdown).toBe(`[Sylabus.pdf](/attachments/${stored.id})`);
     const diskPath = resolveGroupAttachmentPath(ORGANIZATION_ID, GROUP_ID, String(rows[0]?.['storedKey']));
     expect(existsSync(diskPath)).toBe(true);
+  });
+
+  it('keeps a Cyrillic original filename in storage and markdown', async () => {
+    const originalFilename = 'Знімок екрана 2026-12-08 о 16.13.43.pdf';
+    const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, originalFilename));
+    expect(stored.originalFilename).toBe(originalFilename);
+    expect(stored.markdown).toBe(`[${originalFilename}](/attachments/${stored.id})`);
   });
 
   it('rejects SVG and stores nothing', async () => {
@@ -205,9 +211,8 @@ describe('GroupAttachmentsService', () => {
     await expect(readdir(groupDir)).resolves.toEqual([]);
   });
 
-  it('returns 404 when the attachment belongs to another group', async () => {
-    const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf'));
-    await expect(service.openForDownload({} as Request, GROUP_ID + 1, stored.id)).rejects.toBeInstanceOf(
+  it('returns 404 when the attachment id is unknown', async () => {
+    await expect(service.openForDownload({} as Request, randomUUID())).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });
@@ -216,34 +221,43 @@ describe('GroupAttachmentsService', () => {
     const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf'));
     const diskPath = resolveGroupAttachmentPath(ORGANIZATION_ID, GROUP_ID, String(rows[0]?.['storedKey']));
     await rm(diskPath);
-    await expect(service.openForDownload({} as Request, GROUP_ID, stored.id)).rejects.toBeInstanceOf(
+    await expect(service.openForDownload({} as Request, stored.id)).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });
 
   it('deletes the row and the file', async () => {
     const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf'));
-    const deleted = await service.deleteForManager({} as Request, GROUP_ID, stored.id);
+    const deleted = await service.deleteForManager({} as Request, stored.id);
     expect(deleted.releasedBytes).toBe(PDF_BYTES.length);
     expect(deleted.usedBytes).toBe(0);
     expect(rows).toHaveLength(0);
   });
 
   it('refuses manage actions when the policy denies the caller', async () => {
+    const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf'));
     groupAccessPolicy.assertCanManageGroup.mockRejectedValue(new ForbiddenException('Not authorized'));
     await expect(
-      service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf')),
+      service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'extra.pdf')),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(service.list({} as Request, GROUP_ID)).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
-      service.deleteForManager({} as Request, GROUP_ID, randomUUID()),
+      service.deleteForManager({} as Request, stored.id),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('refuses download when the policy denies the caller', async () => {
+    const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf'));
     groupAccessPolicy.assertCanReadGroup.mockRejectedValue(new ForbiddenException('Not authorized'));
     await expect(
-      service.openForDownload({} as Request, GROUP_ID, randomUUID()),
+      service.openForDownload({} as Request, stored.id),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses download before lookup when the session is missing', async () => {
+    sessionSubject = null;
+    await expect(
+      service.openForDownload({} as Request, randomUUID()),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
@@ -277,12 +291,12 @@ describe('GroupAttachmentsService', () => {
     } else {
       await expect(service.upload({} as Request, GROUP_ID, extra)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(service.list({} as Request, GROUP_ID)).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(service.deleteForManager({} as Request, GROUP_ID, stored.id)).rejects.toBeInstanceOf(
+      await expect(service.deleteForManager({} as Request, stored.id)).rejects.toBeInstanceOf(
         ForbiddenException,
       );
     }
     if (read) {
-      const opened = await service.openForDownload({} as Request, GROUP_ID, stored.id);
+      const opened = await service.openForDownload({} as Request, stored.id);
       expect(opened.mimeType).toBe('application/pdf');
       const chunks: Buffer[] = [];
       for await (const chunk of opened.stream) {
@@ -290,12 +304,12 @@ describe('GroupAttachmentsService', () => {
       }
       expect(Buffer.concat(chunks).equals(PDF_BYTES)).toBe(true);
     } else {
-      await expect(service.openForDownload({} as Request, GROUP_ID, stored.id)).rejects.toBeInstanceOf(
+      await expect(service.openForDownload({} as Request, stored.id)).rejects.toBeInstanceOf(
         ForbiddenException,
       );
     }
     if (manage) {
-      await expect(service.deleteForManager({} as Request, GROUP_ID, stored.id)).resolves.toMatchObject({
+      await expect(service.deleteForManager({} as Request, stored.id)).resolves.toMatchObject({
         releasedBytes: PDF_BYTES.length,
       });
     }

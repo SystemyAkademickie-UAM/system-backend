@@ -66,8 +66,8 @@ describe('Group attachments HTTP', () => {
         sizeBytes: PDF_BYTES.length,
         createdAt: '2026-12-25T18:00:00.000Z',
         uploaderUserId: 7,
-        url: `/api/groups/${GROUP_ID}/attachments/${ATTACHMENT_ID}`,
-        markdown: `[Sylabus.pdf](/api/groups/${GROUP_ID}/attachments/${ATTACHMENT_ID})`,
+        url: `/attachments/${ATTACHMENT_ID}`,
+        markdown: `[Sylabus.pdf](/attachments/${ATTACHMENT_ID})`,
       };
     });
     attachmentsService.list.mockImplementation(async () => {
@@ -125,24 +125,26 @@ describe('Group attachments HTTP', () => {
     async (nextCaller, uploadStatus, listStatus, downloadStatus, deleteStatus) => {
       caller = nextCaller;
       await request(app.getHttpServer())
-        .post(`/api/groups/${GROUP_ID}/attachments`)
+        .post('/api/attachments')
+        .field('groupId', String(GROUP_ID))
         .attach('file', PDF_BYTES, 'Sylabus.pdf')
         .expect(uploadStatus);
       await request(app.getHttpServer())
-        .get(`/api/groups/${GROUP_ID}/attachments`)
+        .get('/api/attachments')
+        .query({ groupId: GROUP_ID })
         .expect(listStatus);
       await request(app.getHttpServer())
-        .get(`/api/groups/${GROUP_ID}/attachments/${ATTACHMENT_ID}`)
+        .get(`/api/attachments/${ATTACHMENT_ID}`)
         .expect(downloadStatus);
       await request(app.getHttpServer())
-        .delete(`/api/groups/${GROUP_ID}/attachments/${ATTACHMENT_ID}`)
+        .delete(`/api/attachments/${ATTACHMENT_ID}`)
         .expect(deleteStatus);
     },
   );
 
   it('sets download headers for a PDF, including a UTF-8 filename', async () => {
     const response = await request(app.getHttpServer())
-      .get(`/api/groups/${GROUP_ID}/attachments/${ATTACHMENT_ID}`)
+      .get(`/api/attachments/${ATTACHMENT_ID}`)
       .expect(200);
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['cache-control']).toBe('private, no-store');
@@ -159,28 +161,57 @@ describe('Group attachments HTTP', () => {
       originalFilename: 'pack.zip',
     });
     const response = await request(app.getHttpServer())
-      .get(`/api/groups/${GROUP_ID}/attachments/${ATTACHMENT_ID}`)
+      .get(`/api/attachments/${ATTACHMENT_ID}`)
       .expect(200);
     expect(response.headers['content-disposition']).toContain('attachment;');
   });
 
   it('rejects a non-UUID attachment id with 400', async () => {
     await request(app.getHttpServer())
-      .get(`/api/groups/${GROUP_ID}/attachments/not-a-uuid`)
+      .get('/api/attachments/not-a-uuid')
       .expect(400);
   });
 
   it('rejects an internal group id below the public offset', async () => {
     await request(app.getHttpServer())
-      .get(`/api/groups/${INTERNAL_GROUP_ID}/attachments`)
+      .get('/api/attachments')
+      .query({ groupId: INTERNAL_GROUP_ID })
       .expect(400);
     expect(attachmentsService.list).not.toHaveBeenCalled();
   });
 
   it('passes the internal group id to the service', async () => {
     await request(app.getHttpServer())
-      .get(`/api/groups/${GROUP_ID}/attachments`)
+      .get('/api/attachments')
+      .query({ groupId: GROUP_ID })
       .expect(200);
     expect(attachmentsService.list).toHaveBeenCalledWith(expect.anything(), INTERNAL_GROUP_ID);
+  });
+
+  it('accepts groupId from the query string on upload', async () => {
+    await request(app.getHttpServer())
+      .post('/api/attachments')
+      .query({ groupId: GROUP_ID })
+      .attach('file', PDF_BYTES, 'Sylabus.pdf')
+      .expect(201);
+    expect(attachmentsService.upload).toHaveBeenCalledWith(
+      expect.anything(),
+      INTERNAL_GROUP_ID,
+      expect.objectContaining({ originalname: 'Sylabus.pdf' }),
+    );
+  });
+
+  it('keeps a UTF-8 Cyrillic upload filename', async () => {
+    const originalFilename = 'Знімок екрана 2026-12-08 о 16.13.43.png';
+    await request(app.getHttpServer())
+      .post('/api/attachments')
+      .field('groupId', String(GROUP_ID))
+      .attach('file', PDF_BYTES, originalFilename)
+      .expect(201);
+    expect(attachmentsService.upload).toHaveBeenCalledWith(
+      expect.anything(),
+      INTERNAL_GROUP_ID,
+      expect.objectContaining({ originalname: originalFilename }),
+    );
   });
 });

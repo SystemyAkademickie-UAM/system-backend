@@ -46,6 +46,8 @@ const ZIP_EXTENSIONS = new Set<GroupAttachmentAllowedExtension>([
 const CONTROL_OR_QUOTE = /[\u0000-\u001F\u007F"']/g;
 const MARKDOWN_LABEL_SPECIAL = /[[\]()]/g;
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+const LATIN1_MAX_CODE_POINT = 255;
+const UTF8_REPLACEMENT = '\uFFFD';
 
 /**
  * Accepts a file only when the extension is allowed and the bytes match that type.
@@ -70,10 +72,31 @@ export function detectGroupAttachment(originalFilename: string, bytes: Buffer): 
 }
 
 /**
+ * Recovers a UTF-8 filename that Multer decoded as latin1.
+ * Names that already contain characters above U+00FF are left unchanged.
+ */
+export function decodeMultipartOriginalFilename(originalFilename: string): string {
+  for (const character of originalFilename) {
+    if ((character.codePointAt(0) ?? 0) > LATIN1_MAX_CODE_POINT) {
+      return originalFilename;
+    }
+  }
+  const latin1Bytes = Buffer.from(originalFilename, 'latin1');
+  const decoded = latin1Bytes.toString('utf8');
+  if (decoded.includes(UTF8_REPLACEMENT)) {
+    return originalFilename;
+  }
+  if (decoded !== originalFilename && Buffer.from(decoded, 'utf8').equals(latin1Bytes)) {
+    return decoded;
+  }
+  return originalFilename;
+}
+
+/**
  * Keeps a display name only: no path, quotes, or control characters, max 255 chars.
  */
 export function sanitizeOriginalFilename(originalFilename: string): string {
-  const withoutPath = basename(originalFilename.replace(/\\/g, '/'));
+  const withoutPath = basename(decodeMultipartOriginalFilename(originalFilename).replace(/\\/g, '/'));
   const cleaned = withoutPath.replace(CONTROL_OR_QUOTE, '').trim();
   if (cleaned.length === 0) {
     return GROUP_ATTACHMENT_FILENAME_FALLBACK;

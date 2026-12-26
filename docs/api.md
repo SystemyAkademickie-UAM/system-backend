@@ -1882,7 +1882,7 @@ Missing file and missing row are success (`releasedBytes: 0`), not an error. A r
 
 Lecturers attach files to a group so post Markdown can link them. Unlike `drive:<uuid>` images, these files are **not** public: only members of that group (and the group's managers) can download them. The API stores the Markdown source only; it does not render it.
 
-`:groupId` on these teacher routes is the public group id (internal id + `100000`). The DTO `groupId`, `url`, and `markdown` use that same public id. Admin group-storage routes keep the internal database id returned by `GET /api/admin/organizations/:organizationId/groups/storage`.
+Upload and list take the public group id (internal id + `100000`) as multipart/`query` `groupId`. Download and delete take only the attachment UUID; the backend loads `groupId` from `services.group_attachments`. The DTO `groupId` stays the public id. Markdown `url` is `/attachments/<uuid>`. Admin group-storage routes keep the internal database id returned by `GET /api/admin/organizations/:organizationId/groups/storage`.
 
 Allowed extensions: `png`, `jpg`, `jpeg`, `gif`, `webp`, `pdf`, `txt`, `csv`, `md`, `zip`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`. The extension must match the file bytes. SVG, HTML/XML, and executables are rejected even when renamed. The stored MIME type comes from that detection, never from the client's `Content-Type`.
 
@@ -1901,16 +1901,16 @@ Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `Grou
 | `sizeBytes` | integer | Stored byte length. |
 | `createdAt` | string | ISO-8601 timestamp. |
 | `uploaderUserId` | integer or null | `auth.users.id` of the uploader. |
-| `url` | string | `/api/groups/<groupId>/attachments/<id>`. |
+| `url` | string | `/attachments/<id>`. |
 | `markdown` | string | Ready-to-paste snippet. Raster images (`png`/`jpg`/`jpeg`/`gif`/`webp`): `![<name without extension>](<url>)`. Everything else: `[<originalFilename>](<url>)`. `[`, `]`, `(`, and `)` in the label are escaped. |
 
 ### Upload
 
-**Endpoint:** `POST /api/groups/:groupId/attachments`
+**Endpoint:** `POST /api/attachments`
 
 **Authorization:** lecturer who owns the group, organization administrator of the group's organization, or super (`assertCanManageGroup`).
 
-**Body:** `multipart/form-data`, field `file`.
+**Body:** `multipart/form-data`, fields `file` and public `groupId`. `groupId` may also be sent as `?groupId=`.
 
 **Response:** `201 Created` with the attachment DTO.
 
@@ -1927,7 +1927,7 @@ Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `Grou
 
 ### List
 
-**Endpoint:** `GET /api/groups/:groupId/attachments`
+**Endpoint:** `GET /api/attachments?groupId=<publicGroupId>`
 
 **Authorization:** same managers as upload.
 
@@ -1941,11 +1941,11 @@ Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `Grou
 
 ### Download
 
-**Endpoint:** `GET /api/groups/:groupId/attachments/:attachmentId`
+**Endpoint:** `GET /api/attachments/:attachmentId`
 
-**Authorization:** any reader of the group (`assertCanReadGroup`: managers and enrolled students).
+**Authorization:** any reader of the attachment's group (`assertCanReadGroup`: managers and enrolled students). The session is required before the row lookup.
 
-`:attachmentId` must be a UUID (`400` otherwise). The row must belong to `:groupId`; otherwise `404`. A missing file on disk is also `404`.
+`:attachmentId` must be a UUID (`400` otherwise). A missing row or a missing file on disk is `404`.
 
 **Response headers:**
 
@@ -1959,7 +1959,7 @@ Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `Grou
 
 ### Delete
 
-**Endpoint:** `DELETE /api/groups/:groupId/attachments/:attachmentId`
+**Endpoint:** `DELETE /api/attachments/:attachmentId`
 
 **Authorization:** same managers as upload.
 
