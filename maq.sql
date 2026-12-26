@@ -844,7 +844,7 @@ CREATE TABLE services.drive (
     id integer NOT NULL,
     ref uuid NOT NULL,
     size integer NOT NULL,
-    mime_type character varying(4) NOT NULL,
+    mime_type character varying(64) NOT NULL,
     created_at timestamp with time zone NOT NULL,
     organization_id integer NOT NULL
 );

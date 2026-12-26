@@ -18,6 +18,7 @@ import { Repository } from 'typeorm';
 
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
 import { DriveEntity } from '../database/entities/drive.entity';
+import { SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH } from '../constants/database-entity-constants';
 import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import {
   DRIVE_ALLOWED_IMAGE_MIME_TYPES,
@@ -321,7 +322,7 @@ export class DriveService {
         await this.driveRepository?.save({
           ref: objectId,
           size: bytes.length,
-          mimeType: mimeType.slice(0, 32),
+          mimeType: mimeType.slice(0, SERVICES_DRIVE_MIME_TYPE_MAX_LENGTH),
           createdAt: new Date(),
           organizationId,
         });
