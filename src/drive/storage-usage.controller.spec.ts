@@ -23,6 +23,28 @@ describe('StorageUsageController', () => {
     const req = {} as Request;
 
     await expect(controller.getUsage(req)).resolves.toBe(usage);
-    expect(driveService.getStorageUsage).toHaveBeenCalledWith(req);
+    expect(driveService.getStorageUsage).toHaveBeenCalledWith(req, undefined);
+  });
+
+  it('forwards the public groupId query to DriveService.getStorageUsage', async () => {
+    const usage = {
+      quotaBytes: 50,
+      usedBytes: 10,
+      availableBytes: 40,
+      usagePercent: 20,
+      maxFileSizeBytes: 10,
+      entryImageMaxFileBytes: 10,
+      entryImageMaxDimension: 1600,
+    };
+    const driveService = { getStorageUsage: jest.fn().mockResolvedValue(usage) };
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [StorageUsageController],
+      providers: [{ provide: DriveService, useValue: driveService }],
+    }).compile();
+    const controller = module.get(StorageUsageController);
+    const req = {} as Request;
+
+    await expect(controller.getUsage(req, '100012')).resolves.toBe(usage);
+    expect(driveService.getStorageUsage).toHaveBeenCalledWith(req, '100012');
   });
 });

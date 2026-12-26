@@ -19,6 +19,7 @@ import {
   ORGANIZATION_DEFAULT_STORAGE_QUOTA_BYTES,
   STORAGE_QUOTA_EXCEEDED_CODE,
 } from '../constants/organization-storage-constants';
+import { GroupStorageUsageService } from '../drive/group-storage-usage.service';
 import { OrganizationStorageUsageService } from '../drive/organization-storage-usage.service';
 import { resolveGroupAttachmentPath } from './group-attachment-path';
 import { GroupAttachmentsService } from './group-attachments-service';
@@ -37,6 +38,7 @@ describe('GroupAttachmentsService', () => {
   let quotaBytes: number;
   let service: GroupAttachmentsService;
   let usage: OrganizationStorageUsageService;
+  let driveRows: Array<Record<string, unknown>>;
   let sessionSubject: { userId: number; activeRole: string; organizationId: number; sessionId: number } | null;
   let groupAccessPolicy: {
     assertCanManageGroup: jest.Mock;
@@ -49,6 +51,7 @@ describe('GroupAttachmentsService', () => {
     storageRoot = await mkdtemp(join(tmpdir(), 'maq-attachments-'));
     process.env.DRIVE_STORAGE_ROOT = storageRoot;
     rows = [];
+    driveRows = [];
     saveError = null;
     quotaBytes = ORGANIZATION_DEFAULT_STORAGE_QUOTA_BYTES;
     sessionSubject = { userId: USER_ID, activeRole: 'lecturer', organizationId: ORGANIZATION_ID, sessionId: 1 };
@@ -110,12 +113,32 @@ describe('GroupAttachmentsService', () => {
       { find: jest.fn(async () => []) } as never,
       attachmentRepository as never,
     );
+    const driveRepository = {
+      createQueryBuilder: jest.fn(() => {
+        const filters: { groupId?: number } = {};
+        const builder = {
+          select: () => builder,
+          where: (_sql: string, params: { groupId?: number }) => {
+            filters.groupId = params.groupId;
+            return builder;
+          },
+          getRawOne: async () => {
+            const total = driveRows
+              .filter((row) => filters.groupId === undefined || row['groupId'] === filters.groupId)
+              .reduce((sum, row) => sum + Number(row['size']), 0);
+            return { total };
+          },
+        };
+        return builder;
+      }),
+    };
     service = new GroupAttachmentsService(
       { resolveSubjectFromRequest: jest.fn(async () => sessionSubject) } as never,
       groupAccessPolicy as never,
       usage,
       { recordForGroup: jest.fn(async () => undefined) } as never,
       attachmentRepository as never,
+      new GroupStorageUsageService(attachmentRepository as never, driveRepository as never),
     );
   });
 
@@ -224,6 +247,14 @@ describe('GroupAttachmentsService', () => {
     await expect(service.openForDownload({} as Request, stored.id)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('lists unified group usage including entry images', async () => {
+    await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'notes.pdf'));
+    driveRows.push({ groupId: GROUP_ID, size: 100 });
+    const listed = await service.list({} as Request, GROUP_ID);
+    expect(listed.usedBytes).toBe(PDF_BYTES.length + 100);
+    expect(listed.quotaBytes).toBe(GROUP_ATTACHMENT_GROUP_QUOTA_BYTES);
   });
 
   it('deletes the row and the file', async () => {

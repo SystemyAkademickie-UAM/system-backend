@@ -33,6 +33,7 @@ import {
   ORGANIZATION_LOG_KIND_FILE_STORED,
 } from '../constants/organization-log-constants';
 import { GroupAttachmentEntity } from '../database/entities/group-attachment.entity';
+import { GroupStorageUsageService } from '../drive/group-storage-usage.service';
 import { OrganizationStorageUsageService } from '../drive/organization-storage-usage.service';
 import { OrganizationLogService } from '../organization-log/organization-log.service';
 import {
@@ -78,6 +79,7 @@ export class GroupAttachmentsService {
     private readonly organizationLogService: OrganizationLogService,
     @InjectRepository(GroupAttachmentEntity)
     private readonly attachmentRepository: Repository<GroupAttachmentEntity>,
+    private readonly groupStorageUsage: GroupStorageUsageService,
   ) {}
 
   async requireSubject(req: Request): Promise<SessionSubject> {
@@ -173,13 +175,13 @@ export class GroupAttachmentsService {
       where: { groupId },
       order: { createdAt: 'DESC' },
     });
-    const usedBytes = rows.reduce((sum, row) => sum + Number(row.sizeBytes), 0);
+    const usage = await this.groupStorageUsage.getUsage(groupId);
     return {
       items: rows.map((row) => this.toDto(row)),
-      usedBytes,
-      quotaBytes: GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
+      usedBytes: usage.usedBytes,
+      quotaBytes: usage.quotaBytes,
       fileCount: rows.length,
-      maxFileBytes: GROUP_ATTACHMENT_MAX_FILE_BYTES,
+      maxFileBytes: usage.maxFileBytes,
     };
   }
 
@@ -286,12 +288,7 @@ export class GroupAttachmentsService {
   }
 
   async sumGroupBytes(groupId: number): Promise<number> {
-    const raw = await this.attachmentRepository
-      .createQueryBuilder('attachment')
-      .select('COALESCE(SUM(attachment.size_bytes), 0)', 'total')
-      .where('attachment.group_id = :groupId', { groupId })
-      .getRawOne<{ total: string | number }>();
-    return Number(raw?.total) || 0;
+    return this.groupStorageUsage.getUsedBytes(groupId);
   }
 
   toDto(row: {

@@ -8,7 +8,7 @@ Files are stored at:
 
 `<DRIVE_STORAGE_ROOT>/drive/<organizationId>/<uuid>`
 
-`DRIVE_STORAGE_ROOT` defaults to `storage` under the process working directory. Each file name is a UUID. `services.drive` stores `ref`, `size`, `mime_type`, `organization_id`, and `created_at` for uploads that were recorded. `size` and `mime_type` describe the bytes on disk.
+`DRIVE_STORAGE_ROOT` defaults to `storage` under the process working directory. Each file name is a UUID. `services.drive` stores `ref`, `size`, `mime_type`, `organization_id`, `group_id`, and `created_at` for uploads that were recorded. `size` and `mime_type` describe the bytes on disk. `group_id` is set when an entry image is uploaded from a group editor; it is null for banners and for older rows.
 
 `GET /api/drive/:driveRef` is public. The UUID is the secret. Entry images are as public as banners; the SPA requests them without a session cookie. The response sends `Cache-Control: public, max-age=86400`, so a deleted image can stay visible in a browser for up to a day.
 
@@ -77,7 +77,7 @@ The stored name is always a generated UUID. The user filename is metadata in `se
 
 Allowed extensions: `png jpg jpeg gif webp pdf txt csv md zip docx xlsx pptx odt ods odp`. Bytes must match the extension (magic bytes, ZIP container, or UTF-8 without NUL). SVG, HTML/XML markup, and executables are rejected even if renamed.
 
-Defaults: 10 MiB per file, 50 MiB per group. Both limits can be overridden with `GROUP_ATTACHMENT_MAX_FILE_BYTES` and `GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`. Attachment bytes count toward the organization quota together with drive files.
+Defaults: 10 MiB per file, 50 MiB per group. Both limits can be overridden with `GROUP_ATTACHMENT_MAX_FILE_BYTES` and `GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`. The group quota is the sum of `services.group_attachments.size_bytes` and `services.drive.size` for that `group_id`. Attachment and drive bytes also count toward the organization quota.
 
 Download requires a session that can read the group. Managers (owning lecturer, org admin of that organization, super) can upload, list, and delete. Enrolled students can download. `GET /api/drive/:uuid` stays public and is unrelated.
 
