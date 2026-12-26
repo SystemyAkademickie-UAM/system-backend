@@ -34,6 +34,7 @@ import {
   PATCH_NOTES_TITLE_MAX_LENGTH,
   PATCH_NOTES_VERSION_MAX_LENGTH,
 } from '../constants/patch-notes-constants';
+import { MULTER_FILENAME_CHARSET } from '../constants/multer-constants';
 import { MAQ_SESSION_COOKIE_NAME } from '../constants/session-constants';
 import { CreatePatchNoteDto } from './dto/create-patch-note.dto';
 import { PatchNotesAccessService } from './patch-notes-access-service';
@@ -63,6 +64,7 @@ export class AdminPatchNotesController {
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(
     FileInterceptor('file', {
+      defParamCharset: MULTER_FILENAME_CHARSET,
       limits: { fileSize: PATCH_NOTES_MAX_FILE_BYTES },
     }),
   )

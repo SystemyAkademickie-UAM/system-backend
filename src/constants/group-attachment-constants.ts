@@ -39,6 +39,9 @@ export const GROUP_ATTACHMENT_SNIFF_BYTES = 512;
 /** Multipart field name for the uploaded file. */
 export const GROUP_ATTACHMENT_UPLOAD_FIELD = 'file';
 
+/** Markdown and DTO path prefix for a stored attachment. */
+export const GROUP_ATTACHMENT_MARKDOWN_PATH_PREFIX = '/attachments/';
+
 /** One file per upload request. */
 export const GROUP_ATTACHMENT_UPLOAD_FILE_COUNT = 1;
 

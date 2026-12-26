@@ -1,5 +1,6 @@
 import {
   buildAttachmentMarkdown,
+  decodeMultipartOriginalFilename,
   detectGroupAttachment,
   escapeMarkdownLabel,
   sanitizeOriginalFilename,
@@ -153,15 +154,43 @@ describe('markdown helpers', () => {
     expect(buildAttachmentMarkdown({
       originalFilename: 'wykres.png',
       mimeType: 'image/png',
-      url: '/api/groups/12/attachments/9a1b',
-    })).toBe('![wykres](/api/groups/12/attachments/9a1b)');
+      url: '/attachments/9a1b',
+    })).toBe('![wykres](/attachments/9a1b)');
+  });
+
+  it('keeps Cyrillic characters in an image markdown label', () => {
+    expect(buildAttachmentMarkdown({
+      originalFilename: 'Знімок екрана.png',
+      mimeType: 'image/png',
+      url: '/attachments/9a1b',
+    })).toBe('![Знімок екрана](/attachments/9a1b)');
   });
 
   it('builds a file link with the original filename', () => {
     expect(buildAttachmentMarkdown({
       originalFilename: 'Sylabus.pdf',
       mimeType: 'application/pdf',
-      url: '/api/groups/12/attachments/3f0c',
-    })).toBe('[Sylabus.pdf](/api/groups/12/attachments/3f0c)');
+      url: '/attachments/3f0c',
+    })).toBe('[Sylabus.pdf](/attachments/3f0c)');
+  });
+});
+
+describe('decodeMultipartOriginalFilename', () => {
+  it.each([
+    'Знімок екрана.png',
+    'Łódź.pdf',
+    'notes.pdf',
+  ])('keeps an already decoded name %j', (filename) => {
+    expect(decodeMultipartOriginalFilename(filename)).toBe(filename);
+    expect(sanitizeOriginalFilename(filename)).toBe(filename);
+  });
+
+  it.each([
+    'Знімок екрана.png',
+    'Łódź.pdf',
+  ])('recovers a latin1-decoded UTF-8 name %j', (filename) => {
+    const mojibake = Buffer.from(filename, 'utf8').toString('latin1');
+    expect(decodeMultipartOriginalFilename(mojibake)).toBe(filename);
+    expect(sanitizeOriginalFilename(mojibake)).toBe(filename);
   });
 });

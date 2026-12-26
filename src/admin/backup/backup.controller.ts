@@ -34,6 +34,7 @@ import {
   BACKUP_FILE_EXTENSION,
   BACKUP_MAX_UPLOAD_BYTES,
 } from '../../constants/backup-constants';
+import { MULTER_FILENAME_CHARSET } from '../../constants/multer-constants';
 import { MAQ_SESSION_COOKIE_NAME } from '../../constants/session-constants';
 import { AdminAccessService } from '../admin-access.service';
 import type {
@@ -181,6 +182,7 @@ export class BackupController {
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(
     FileInterceptor('file', {
+      defParamCharset: MULTER_FILENAME_CHARSET,
       limits: { fileSize: BACKUP_MAX_UPLOAD_BYTES },
       fileFilter: (_req, file, callback) => {
         if (!file.originalname.endsWith(BACKUP_FILE_EXTENSION)) {
