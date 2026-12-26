@@ -31,6 +31,7 @@ import {
 import type { Request, Response } from 'express';
 
 import { buildContentDisposition } from '../common/content-disposition.util';
+import { toInternalGroupId } from '../constants/group-api-constants';
 import {
   GROUP_ATTACHMENT_CONTENT_DISPOSITION_ATTACHMENT,
   GROUP_ATTACHMENT_CONTENT_DISPOSITION_INLINE,
@@ -88,7 +89,7 @@ export class GroupAttachmentsController {
     @Param('groupId', ParseIntPipe) groupId: number,
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<GroupAttachmentDto> {
-    return this.attachmentsService.upload(req, groupId, file);
+    return this.attachmentsService.upload(req, toInternalGroupId(groupId), file);
   }
 
   @Get()
@@ -100,7 +101,7 @@ export class GroupAttachmentsController {
     @Req() req: Request,
     @Param('groupId', ParseIntPipe) groupId: number,
   ): Promise<GroupAttachmentListDto> {
-    return this.attachmentsService.list(req, groupId);
+    return this.attachmentsService.list(req, toInternalGroupId(groupId));
   }
 
   @Get(':attachmentId')
@@ -114,7 +115,7 @@ export class GroupAttachmentsController {
     @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    const opened = await this.attachmentsService.openForDownload(req, groupId, attachmentId);
+    const opened = await this.attachmentsService.openForDownload(req, toInternalGroupId(groupId), attachmentId);
     const disposition = isInlineAttachmentMime(opened.mimeType)
       ? GROUP_ATTACHMENT_CONTENT_DISPOSITION_INLINE
       : GROUP_ATTACHMENT_CONTENT_DISPOSITION_ATTACHMENT;
@@ -138,6 +139,6 @@ export class GroupAttachmentsController {
     @Param('groupId', ParseIntPipe) groupId: number,
     @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
   ): Promise<GroupAttachmentDeleteDto> {
-    return this.attachmentsService.deleteForManager(req, groupId, attachmentId);
+    return this.attachmentsService.deleteForManager(req, toInternalGroupId(groupId), attachmentId);
   }
 }

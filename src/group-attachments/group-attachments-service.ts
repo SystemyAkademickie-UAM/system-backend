@@ -18,6 +18,7 @@ import { Repository } from 'typeorm';
 
 import { GroupAccessPolicy } from '../auth/access/group-access-policy.service';
 import { SessionService, type SessionSubject } from '../auth/session/session.service';
+import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import {
   GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
   GROUP_ATTACHMENT_MAX_FILE_BYTES,
@@ -308,10 +309,11 @@ export class GroupAttachmentsService {
     createdAt: Date;
     uploaderUserId: number | null;
   }): GroupAttachmentDto {
-    const url = `/api/groups/${row.groupId}/attachments/${row.id}`;
+    const publicGroupId = row.groupId + GROUP_RESPONSE_GROUP_ID_OFFSET;
+    const url = `/api/groups/${publicGroupId}/attachments/${row.id}`;
     return {
       id: row.id,
-      groupId: row.groupId,
+      groupId: publicGroupId,
       originalFilename: row.originalFilename,
       mimeType: row.mimeType,
       sizeBytes: Number(row.sizeBytes),

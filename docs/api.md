@@ -1882,6 +1882,8 @@ Missing file and missing row are success (`releasedBytes: 0`), not an error. A r
 
 Lecturers attach files to a group so post Markdown can link them. Unlike `drive:<uuid>` images, these files are **not** public: only members of that group (and the group's managers) can download them. The API stores the Markdown source only; it does not render it.
 
+`:groupId` on these teacher routes is the public group id (internal id + `100000`). The DTO `groupId`, `url`, and `markdown` use that same public id. Admin group-storage routes keep the internal database id returned by `GET /api/admin/organizations/:organizationId/groups/storage`.
+
 Allowed extensions: `png`, `jpg`, `jpeg`, `gif`, `webp`, `pdf`, `txt`, `csv`, `md`, `zip`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`. The extension must match the file bytes. SVG, HTML/XML, and executables are rejected even when renamed. The stored MIME type comes from that detection, never from the client's `Content-Type`.
 
 Default limits: **10 MiB** per file (`GROUP_ATTACHMENT_MAX_FILE_BYTES`) and **50 MiB** per group (`GROUP_ATTACHMENT_GROUP_QUOTA_BYTES`). Attachment bytes also count toward the organization quota.
@@ -1893,7 +1895,7 @@ Session: `maq_session` cookie (or `Authorization: Bearer`). Access follows `Grou
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `id` | uuid | Attachment id. |
-| `groupId` | integer | Group that owns the file. |
+| `groupId` | integer | Public group id that owns the file (internal id + `100000`). |
 | `originalFilename` | string | Sanitized display name (path, quotes, and control characters removed; max 255). |
 | `mimeType` | string | Detected MIME type. |
 | `sizeBytes` | integer | Stored byte length. |
