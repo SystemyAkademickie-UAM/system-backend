@@ -3,10 +3,12 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import request from 'supertest';
 
+import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import { GroupAttachmentsController } from './group-attachments-controller';
 import { GroupAttachmentsService } from './group-attachments-service';
 
-const GROUP_ID = 12;
+const INTERNAL_GROUP_ID = 12;
+const GROUP_ID = INTERNAL_GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET;
 const ATTACHMENT_ID = '3f0c0c0c-0000-4000-8000-000000000001';
 const PDF_BYTES = Buffer.from('%PDF-1.4\n%EOF\n');
 
@@ -166,5 +168,19 @@ describe('Group attachments HTTP', () => {
     await request(app.getHttpServer())
       .get(`/api/groups/${GROUP_ID}/attachments/not-a-uuid`)
       .expect(400);
+  });
+
+  it('rejects an internal group id below the public offset', async () => {
+    await request(app.getHttpServer())
+      .get(`/api/groups/${INTERNAL_GROUP_ID}/attachments`)
+      .expect(400);
+    expect(attachmentsService.list).not.toHaveBeenCalled();
+  });
+
+  it('passes the internal group id to the service', async () => {
+    await request(app.getHttpServer())
+      .get(`/api/groups/${GROUP_ID}/attachments`)
+      .expect(200);
+    expect(attachmentsService.list).toHaveBeenCalledWith(expect.anything(), INTERNAL_GROUP_ID);
   });
 });

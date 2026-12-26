@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { GROUP_RESPONSE_GROUP_ID_OFFSET } from '../constants/group-api-constants';
 import {
   GROUP_ATTACHMENT_FILE_TOO_LARGE_CODE,
   GROUP_ATTACHMENT_GROUP_QUOTA_BYTES,
@@ -135,7 +136,10 @@ describe('GroupAttachmentsService', () => {
     const stored = await service.upload({} as Request, GROUP_ID, uploadFile(PDF_BYTES, 'Sylabus.pdf'));
     expect(stored.originalFilename).toBe('Sylabus.pdf');
     expect(stored.mimeType).toBe('application/pdf');
-    expect(stored.markdown).toBe(`[Sylabus.pdf](/api/groups/${GROUP_ID}/attachments/${stored.id})`);
+    expect(stored.groupId).toBe(GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET);
+    expect(stored.markdown).toBe(
+      `[Sylabus.pdf](/api/groups/${GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET}/attachments/${stored.id})`,
+    );
     const diskPath = resolveGroupAttachmentPath(ORGANIZATION_ID, GROUP_ID, String(rows[0]?.['storedKey']));
     expect(existsSync(diskPath)).toBe(true);
   });
@@ -267,7 +271,9 @@ describe('GroupAttachmentsService', () => {
     const extra = uploadFile(PDF_BYTES, 'extra.pdf');
     if (manage) {
       await expect(service.list({} as Request, GROUP_ID)).resolves.toMatchObject({ fileCount: 1 });
-      await expect(service.upload({} as Request, GROUP_ID, extra)).resolves.toMatchObject({ groupId: GROUP_ID });
+      await expect(service.upload({} as Request, GROUP_ID, extra)).resolves.toMatchObject({
+        groupId: GROUP_ID + GROUP_RESPONSE_GROUP_ID_OFFSET,
+      });
     } else {
       await expect(service.upload({} as Request, GROUP_ID, extra)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(service.list({} as Request, GROUP_ID)).rejects.toBeInstanceOf(ForbiddenException);
