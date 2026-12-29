@@ -68,6 +68,8 @@ export interface GroupTemplateRank {
   requiredPoints: number;
   icon: string | null;
   storyDescription: string | null;
+  /** Optional didactic description; templates saved before migration 051 may omit it. */
+  educationalDescription?: string | null;
   uniqueStoreItems: string[] | null;
   globalDiscountType: string | null;
   globalDiscountValue: number | null;

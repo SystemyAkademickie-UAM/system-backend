@@ -63,6 +63,7 @@ function makeValidTemplateData() {
         requiredPoints: 0,
         icon: 'shield',
         storyDescription: null,
+        educationalDescription: 'Podstawowy poziom opanowania materiału',
         uniqueStoreItems: ['Przywilej'],
         globalDiscountType: null,
         globalDiscountValue: 0,
@@ -136,6 +137,7 @@ describe('group-templates-json.validator', () => {
     expect((sanitized.group as unknown as Record<string, unknown>).extraSecret).toBeUndefined();
     expect(sanitized.badgeTiers).toHaveLength(1);
     expect(sanitized.badges[0].tierId).toBe(1);
+    expect(sanitized.ranks[0].educationalDescription).toBe('Podstawowy poziom opanowania materiału');
     expect(sanitized.items[0].listing?.rankPromotions).toEqual([
       { rankId: 3, promotionType: 'percent', value: 10 },
     ]);

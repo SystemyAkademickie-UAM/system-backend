@@ -1278,7 +1278,7 @@ Creates a badge definition in `gamification.badges` for a course group.
 | `auth` | string (optional) | — | Opaque bearer when not using cookie. |
 | `name` | string | required | Badge name. |
 | `icon` | string | required | Icon (emoji or id). |
-| `educationalDescription` | string | required | Educational text. |
+| `educationalDescription` | string (optional) | — | Didactic/educational text. |
 | `storyDescription` | string (optional) | — | Narrative text. |
 | `rewardAmount` | integer (optional) | ≥ 0 | Reward points (default `0`). |
 | `tierId` | integer (optional) | ≥ 1 | Target per-group badge tier id (`gamification.badge_tiers.id`). Must belong to `:groupId`. When omitted, resolved from `rarity` (falling back to the group's first tier). |
@@ -1532,6 +1532,7 @@ Creates a rank definition in `gamification.ranks` for a course group.
 | `icon` | string | required | Icon (emoji or id). |
 | `requiredPoints` | integer | required, ≥ 0 | Points threshold. |
 | `storyDescription` | string (optional) | — | Narrative text. |
+| `educationalDescription` | string (optional) | — | Didactic/educational text. |
 | `globalDiscountType` | string (optional) | `percent` \| `fixed` | Default shop discount type for this rank. |
 | `globalDiscountValue` | integer (optional) | ≥ 0; ≤ 100 when type is `percent` | Default shop discount amount (percent points or fixed currency). |
 | `uniqueStoreItems` | string[] (optional) | — | Item ids (as strings) unlocked only when the student reaches this rank. |
@@ -1555,6 +1556,7 @@ Cookie: maq_auth=…
   "icon": "⭐",
   "requiredPoints": 100,
   "storyDescription": "Adept to ktoś, kto opanował podstawy magii arkanowej.",
+  "educationalDescription": "Opanowanie podstawowych zagadnień z pierwszego modułu kursu.",
   "globalDiscountType": "fixed",
   "globalDiscountValue": 5,
   "uniqueStoreItems": ["42", "43"]

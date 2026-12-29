@@ -85,6 +85,7 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `DELETE /api/groups/:groupId/item-categories/:categoryId` — lecturer: delete category (items become uncategorized)
 - `GET /api/groups/:groupId/lives-config` — lives system configuration for the group (any authenticated user)
 - `PATCH /api/groups/:groupId/lives-config` — lecturer: update lives system configuration (enabled, label, shop toggle)
+- `GET /api/groups/:groupId/ranks` / `POST /api/groups/:groupId/ranks` / `PATCH /api/groups/:groupId/ranks/:rankId` — list, create, or update group ranks (supports optional `storyDescription` and `educationalDescription`)
 - `DELETE /api/groups/:groupId/ranks/:rankId` — lecturer: delete rank; affected students get `rankId = null`
 - `GET /api/auth/saml/status` — SAML configuration checklist
 - `GET /api/auth/saml/metadata` — SP metadata XML (PIONIER.id / IdP)
