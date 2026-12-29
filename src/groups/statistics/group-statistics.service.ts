@@ -35,8 +35,12 @@ import {
   GROUP_STATS_SHOP_SUMMARY_SQL,
   GROUP_STATS_SHOP_TOP_SQL,
   GROUP_STATS_STAGES_BREAKDOWN_SQL,
+  GROUP_STATS_STUDENT_NAMES_SQL,
 } from './group-statistics.queries';
-import type { GroupStatisticsResponseBody } from './group-statistics.types';
+import type {
+  GroupStatisticsResponseBody,
+  GroupStatisticsStudentItem,
+} from './group-statistics.types';
 
 function toNumber(value: unknown, fallback = 0): number {
   const parsed = Number(value);
@@ -142,6 +146,20 @@ interface RankDistributionRow {
   students_count?: unknown;
 }
 
+interface StudentNameStatsRow {
+  account_id?: unknown;
+  name?: unknown;
+  surname?: unknown;
+  nickname?: unknown;
+  current_balance?: unknown;
+  total_earned?: unknown;
+  rank_name?: unknown;
+  completed_activities?: unknown;
+  earned_badges?: unknown;
+  purchases_count?: unknown;
+  lives?: unknown;
+}
+
 /**
  * Provides anonymized aggregate statistics for members of a course group.
  */
@@ -163,7 +181,7 @@ export class GroupStatisticsService {
   async getGroupStatistics(
     req: Request,
     publicGroupId: number,
-    options?: { forceRefresh?: boolean },
+    options?: { forceRefresh?: boolean; includeNames?: boolean },
   ): Promise<GroupStatisticsResponseBody> {
     const subject = await this.sessionService.resolveSubjectFromRequest(req);
     if (!subject) {
@@ -178,13 +196,32 @@ export class GroupStatisticsService {
       throw new NotFoundException('Group not found');
     }
 
-    await this.assertCanViewGroupStatistics(subject, group);
+    const canViewStudentNames = await this.assertCanViewGroupStatisticsAndResolveManager(
+      subject,
+      group,
+    );
 
-    return this.cacheService.getOrCompute(
+    const baseStats = await this.cacheService.getOrCompute(
       internalGroupId,
       () => this.computeGroupStatistics(group),
       { forceRefresh: Boolean(options?.forceRefresh) },
     );
+
+    if (canViewStudentNames && options?.includeNames) {
+      const students = await this.computeStudentBreakdown(internalGroupId, toBoolean(group.livesEnabled));
+      return {
+        ...baseStats,
+        canViewStudentNames: true,
+        studentNamesIncluded: true,
+        students,
+      };
+    }
+
+    return {
+      ...baseStats,
+      canViewStudentNames,
+      studentNamesIncluded: false,
+    };
   }
 
   /**
@@ -205,13 +242,19 @@ export class GroupStatisticsService {
     );
   }
 
-  private async assertCanViewGroupStatistics(
+  private async assertCanViewGroupStatisticsAndResolveManager(
     subject: SessionSubject,
     group: GroupEntity,
-  ): Promise<void> {
-    const isSuper = await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME);
+  ): Promise<boolean> {
+    if (subject.activeRole === SUPER_ROLE_NAME) {
+      return true;
+    }
+
+    const isSuper =
+      subject.activeRole === null &&
+      (await this.userRolesService.userHasRole(subject.userId, SUPER_ROLE_NAME));
     if (isSuper) {
-      return;
+      return true;
     }
 
     const teacherAccount = await this.accountRepository.findOne({
@@ -221,46 +264,78 @@ export class GroupStatisticsService {
     const groupOrganizationId = teacherAccount?.organizationId ?? null;
 
     if (subject.organizationId != null && groupOrganizationId === subject.organizationId) {
-      const isOrgAdmin = await this.userRolesService.userHasRoleInOrganization(
-        subject.userId,
-        subject.organizationId,
-        ADMINISTRATOR_ROLE_NAME,
-      );
-      if (isOrgAdmin) {
-        return;
+      if (subject.activeRole === ADMINISTRATOR_ROLE_NAME) {
+        return true;
+      }
+      if (subject.activeRole === null) {
+        const isOrgAdmin = await this.userRolesService.userHasRoleInOrganization(
+          subject.userId,
+          subject.organizationId,
+          ADMINISTRATOR_ROLE_NAME,
+        );
+        if (isOrgAdmin) {
+          return true;
+        }
       }
     }
 
-    const lecturerAccountId =
-      subject.organizationId != null
-        ? await this.userRolesService.findAccountIdForRoleInOrganization(
-            subject.userId,
-            subject.organizationId,
-            LECTURER_ROLE_NAME,
-          )
-        : await this.userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME);
-    if (lecturerAccountId !== null && lecturerAccountId === group.teacherAccountId) {
-      return;
+    if (subject.activeRole === LECTURER_ROLE_NAME || subject.activeRole === null) {
+      const lecturerAccountId =
+        subject.organizationId != null
+          ? await this.userRolesService.findAccountIdForRoleInOrganization(
+              subject.userId,
+              subject.organizationId,
+              LECTURER_ROLE_NAME,
+            )
+          : await this.userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME);
+      if (lecturerAccountId !== null && lecturerAccountId === group.teacherAccountId) {
+        return true;
+      }
     }
 
-    const studentAccountId =
-      subject.organizationId != null
-        ? await this.userRolesService.findAccountIdForRoleInOrganization(
-            subject.userId,
-            subject.organizationId,
-            STUDENT_ROLE_NAME,
-          )
-        : await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
-    if (studentAccountId !== null) {
-      const isEnrolled = await this.enrollmentRepository.exist({
-        where: { groupId: group.id, studentAccountId },
-      });
-      if (isEnrolled) {
-        return;
+    if (subject.activeRole === STUDENT_ROLE_NAME || subject.activeRole === null) {
+      const studentAccountId =
+        subject.organizationId != null
+          ? await this.userRolesService.findAccountIdForRoleInOrganization(
+              subject.userId,
+              subject.organizationId,
+              STUDENT_ROLE_NAME,
+            )
+          : await this.userRolesService.findAccountIdForRole(subject.userId, STUDENT_ROLE_NAME);
+      if (studentAccountId !== null) {
+        const isEnrolled = await this.enrollmentRepository.exist({
+          where: { groupId: group.id, studentAccountId },
+        });
+        if (isEnrolled) {
+          return false;
+        }
       }
     }
 
     throw new ForbiddenException('Only group members can view group statistics');
+  }
+
+  private async computeStudentBreakdown(
+    internalGroupId: number,
+    livesEnabled: boolean,
+  ): Promise<GroupStatisticsStudentItem[]> {
+    const rows = (await this.dataSource.query(GROUP_STATS_STUDENT_NAMES_SQL, [
+      internalGroupId,
+    ])) as StudentNameStatsRow[];
+
+    return rows.map((row) => ({
+      accountId: toNumber(row.account_id),
+      name: row.name ? String(row.name) : null,
+      surname: row.surname ? String(row.surname) : null,
+      nickname: row.nickname ? String(row.nickname) : null,
+      currentBalance: toNumber(row.current_balance),
+      totalEarned: toNumber(row.total_earned),
+      rankName: row.rank_name ? String(row.rank_name) : null,
+      completedActivities: toNumber(row.completed_activities),
+      earnedBadges: toNumber(row.earned_badges),
+      purchasesCount: toNumber(row.purchases_count),
+      lives: livesEnabled && row.lives != null ? toNumber(row.lives) : null,
+    }));
   }
 
   private async computeGroupStatistics(group: GroupEntity): Promise<GroupStatisticsResponseBody> {

@@ -15,6 +15,8 @@ import { ItemEntity } from '../database/entities/item.entity';
 import { ShopListingEntity } from '../database/entities/shop-listing.entity';
 import { DefaultItemTemplateEntity } from '../database/entities/default-item-template.entity';
 import { EarnedItemEntity } from '../database/entities/earned-item.entity';
+import { ItemGiftEntity } from '../database/entities/item-gift.entity';
+import { UserEntity } from '../database/entities/user.entity';
 import { ShopListingBadgePromotionEntity } from '../database/entities/shop-listing-badge-promotion.entity';
 import { ShopListingRankPromotionEntity } from '../database/entities/shop-listing-rank-promotion.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
@@ -30,6 +32,8 @@ import { ShopStudentService } from './shop-student-service';
 import { BacklogModule } from '../backlog/backlog-module';
 
 import { IconsController } from './icons-controller';
+import { ItemGiftsController } from './item-gifts.controller';
+import { ItemGiftsService } from './item-gifts.service';
 import { ShopTemplatesController } from './shop-templates-controller';
 
 /**
@@ -52,6 +56,8 @@ import { ShopTemplatesController } from './shop-templates-controller';
       DefaultItemTemplateEntity,
       EnrollmentEntity,
       EarnedItemEntity,
+      ItemGiftEntity,
+      UserEntity,
       ShopListingBadgePromotionEntity,
       ShopListingRankPromotionEntity,
       StudentStatsEntity,
@@ -62,8 +68,8 @@ import { ShopTemplatesController } from './shop-templates-controller';
     GroupAuthorizationModule,
     BacklogModule,
   ],
-  controllers: [IconsController, ShopTemplatesController],
-  providers: [BadgesService, BadgeTiersService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService],
-  exports: [BadgesService, BadgeTiersService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService],
+  controllers: [IconsController, ShopTemplatesController, ItemGiftsController],
+  providers: [BadgesService, BadgeTiersService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService, ItemGiftsService],
+  exports: [BadgesService, BadgeTiersService, RanksService, ItemCategoriesService, ShopItemsService, ShopTemplatesService, ShopStudentService, ItemGiftsService],
 })
 export class GamificationModule {}

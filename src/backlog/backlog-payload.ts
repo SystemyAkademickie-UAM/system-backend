@@ -6,6 +6,8 @@ export type BacklogEventType =
   | 'STUDENT_BADGE_REVOKED'
   | 'SHOP_PURCHASE'
   | 'ITEM_USED'
+  | 'ITEM_GIFTED'
+  | 'LECTURER_ITEM_GIFT_CLAIMED'
   | 'ACTIVITY_COMPLETED'
   | 'RANK_UP'
   | 'BADGE_EARNED'
