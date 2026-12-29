@@ -12,6 +12,7 @@ import { GroupAttachmentEntity } from './entities/group-attachment.entity';
 import { ItemGiftEntity } from './entities/item-gift.entity';
 import { EnrollmentEntity } from './entities/enrollment.entity';
 import { GroupEntity } from './entities/group.entity';
+import { HiddenGroupEntity } from './entities/hidden-group.entity';
 import { OrganizationEntity } from './entities/organization.entity';
 import { RankEntity } from './entities/rank.entity';
 import { UserEntity } from './entities/user.entity';
@@ -62,6 +63,7 @@ export default new DataSource({
     AccountEntity,
     OrganizationEntity,
     GroupEntity,
+    HiddenGroupEntity,
     EnrollmentEntity,
     DriveEntity,
     GroupAttachmentEntity,

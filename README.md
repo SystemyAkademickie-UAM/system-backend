@@ -43,7 +43,8 @@ The SPA is a **separate** Git repository (**system-frontend**). Clone it alongsi
 - `POST /api/login/accept-eula` — accept EULA and complete registration
 - `GET /api/profile` — authenticated user profile (soft auth)
 - `POST /api/logout` — revokes session and clears `maq_session` cookie → `{ "success": true }`; see [docs/api.md](./docs/api.md)
-- `GET /api/groups` — authenticated user group list → `{ "statusCode", "groups" }`; see [docs/api.md](./docs/api.md)
+- `GET /api/groups` — authenticated user group list → `{ "statusCode", "groups" }` (items include `isHidden`); see [docs/api.md](./docs/api.md)
+- `PUT /api/groups/:groupId/hidden` — lecturer (owner) or enrolled student: idempotently hide or unhide a group on their personal list (`{ "hidden": boolean }` → `{ "groupId", "isHidden" }`)
 - `POST /api/groups/new` — lecturer opaque bearer + JSON group payload → `{ "statusCode", "group" }`; see [docs/api.md](./docs/api.md)
 - `GET /api/groups/:groupId/enrollment-codes` — lecturer CRUD for invite codes (`education.enrollment_codes`); see [docs/api.md](./docs/api.md)
 - `GET /api/groups/:groupId/invite?code=` — student join by enrollment code → `{ "statusCode", "enrollmentId", "groupId?" }` (QR join tokens are the other enrollment path; unrestricted `POST /api/groups/:groupId/enroll` was removed)

@@ -12,6 +12,7 @@ import type { EnrollmentCodesService } from './enrollment-codes-service';
 import { GroupsController } from './groups-controller';
 import type { GroupsEnrollmentService } from './groups-enrollment-service';
 import type { GroupsService } from './groups-service';
+import type { HiddenGroupsService } from './hidden-groups.service';
 
 const INTERNAL_GROUP_ID = 7;
 const PUBLIC_GROUP_ID = GROUP_RESPONSE_GROUP_ID_OFFSET + INTERNAL_GROUP_ID;
@@ -44,7 +45,8 @@ describe('GroupsController — badge tiers routes', () => {
       {} as ShopItemsService,
       {} as ShopStudentService,
       {} as RanksService,
-      {} as EnrollmentCodesService);
+      {} as EnrollmentCodesService,
+      {} as HiddenGroupsService);
   });
 
   it('converts public groupId to internal groupId across GET, POST, PATCH reorder, and PATCH update', async () => {

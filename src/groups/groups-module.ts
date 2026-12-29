@@ -7,6 +7,7 @@ import { GroupJoinTokenEntity } from '../database/entities/group-join-token.enti
 import { AccountEntity } from '../database/entities/account.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
+import { HiddenGroupEntity } from '../database/entities/hidden-group.entity';
 import { GroupTemplateEntity } from '../database/entities/group-template.entity';
 import { GroupTemplateFavoriteEntity } from '../database/entities/group-template-favorite.entity';
 import { PostEntity } from '../database/entities/post.entity';
@@ -21,6 +22,7 @@ import { OrganizationLogModule } from '../organization-log/organization-log.modu
 import { BacklogModule } from '../backlog/backlog-module';
 import { GroupsController } from './groups-controller';
 import { GroupsService } from './groups-service';
+import { HiddenGroupsService } from './hidden-groups.service';
 import { GroupsPostsController } from './groups-posts-controller';
 import { GroupsPostsService } from './groups-posts-service';
 import { GroupsCurrencyController } from './groups-currency-controller';
@@ -40,6 +42,7 @@ import { JoinTokensService } from './join-tokens/join-tokens.service';
   imports: [
     TypeOrmModule.forFeature([
       GroupEntity,
+      HiddenGroupEntity,
       AccountEntity,
       EnrollmentEntity,
       EnrollmentCodeEntity,
@@ -69,6 +72,7 @@ import { JoinTokensService } from './join-tokens/join-tokens.service';
   ],
   providers: [
     GroupsService,
+    HiddenGroupsService,
     GroupsEnrollmentService,
     EnrollmentCodesService,
     GroupsPostsService,
