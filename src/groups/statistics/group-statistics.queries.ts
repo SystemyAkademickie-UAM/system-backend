@@ -233,3 +233,62 @@ WHERE r.group_id = $1
 GROUP BY r.id, r.name, r.required_points
 ORDER BY r.required_points ASC, r.id ASC
 `.trim();
+
+/**
+ * Lecturer-only per-student statistics breakdown (`$1` = internalGroupId).
+ * NEVER exposed to student callers regardless of query flags.
+ */
+export const GROUP_STATS_STUDENT_NAMES_SQL = `
+WITH visible_activities AS (
+  SELECT a.id
+  FROM education.activities a
+  JOIN education.stages s ON s.id = a.stage_id
+  WHERE s.group_id = $1
+    AND s.visibility_status > 0
+    AND a.is_visible = true
+),
+completed_per_account AS (
+  SELECT ab.account_id, COUNT(DISTINCT ab.activity_id)::int AS completed_count
+  FROM analytics.activity_backlog ab
+  JOIN visible_activities va ON va.id = ab.activity_id
+  WHERE ab.group_id = $1
+  GROUP BY ab.account_id
+),
+badges_per_enrollment AS (
+  SELECT eb.enrollment_id, COUNT(*)::int AS badges_count
+  FROM gamification.earned_badges eb
+  JOIN gamification.badges b ON b.id = eb.badge_id
+  WHERE b.group_id = $1
+    AND b.is_published = true
+  GROUP BY eb.enrollment_id
+),
+purchases_per_account AS (
+  SELECT b.account_id, COUNT(*)::int AS purchases_count
+  FROM analytics.backlog b
+  WHERE b.group_id = $1
+    AND b.type = 'SHOP_PURCHASE'
+  GROUP BY b.account_id
+)
+SELECT
+  a.id AS account_id,
+  u.name AS name,
+  u.surname AS surname,
+  u.nickname AS nickname,
+  COALESCE(s.currency, 0)::bigint AS current_balance,
+  COALESCE(s.total_earned, 0)::bigint AS total_earned,
+  r.name AS rank_name,
+  COALESCE(cpa.completed_count, 0)::int AS completed_activities,
+  COALESCE(bpe.badges_count, 0)::int AS earned_badges,
+  COALESCE(ppa.purchases_count, 0)::int AS purchases_count,
+  s.lives AS lives
+FROM gamification.enrollments e
+JOIN auth.accounts a ON a.id = e.student_account_id
+JOIN auth.users u ON u.id = a.user_id
+LEFT JOIN gamification.student_stats s ON s.enrollment_id = e.id
+LEFT JOIN gamification.ranks r ON r.id = s.rank_id
+LEFT JOIN completed_per_account cpa ON cpa.account_id = a.id
+LEFT JOIN badges_per_enrollment bpe ON bpe.enrollment_id = e.id
+LEFT JOIN purchases_per_account ppa ON ppa.account_id = a.id
+WHERE e.group_id = $1
+ORDER BY COALESCE(s.total_earned, 0) DESC, u.surname ASC NULLS LAST, u.name ASC NULLS LAST, a.id ASC
+`.trim();

@@ -379,5 +379,70 @@ describe('GroupStatisticsService', () => {
       expect(updated.members.enrolledStudents).toBe(0);
       expect(dataSource.query).toHaveBeenCalledTimes(20);
     });
+
+    it('never returns student names to students even when includeNames=true', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({
+        ...makeSubject(30, 1),
+        activeRole: STUDENT_ROLE_NAME,
+      });
+      userRolesService.findAccountIdForRoleInOrganization.mockResolvedValue(300);
+      enrollmentRepository.exist.mockResolvedValue(true);
+      setupDefaultQueryResults();
+
+      const stats = await service.getGroupStatistics(mockReq, PUBLIC_GROUP_ID, {
+        includeNames: true,
+      });
+
+      expect(stats.canViewStudentNames).toBe(false);
+      expect(stats.studentNamesIncluded).toBe(false);
+      expect(stats.students).toBeUndefined();
+      // Only the 10 anonymous aggregate queries ran
+      expect(dataSource.query).toHaveBeenCalledTimes(10);
+    });
+
+    it('returns student names breakdown to group owner lecturer when includeNames=true', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue({
+        ...makeSubject(10, 1),
+        activeRole: LECTURER_ROLE_NAME,
+      });
+      userRolesService.findAccountIdForRoleInOrganization.mockResolvedValue(200);
+      setupDefaultQueryResults();
+      dataSource.query.mockResolvedValueOnce([
+        {
+          account_id: 300,
+          name: 'Jan',
+          surname: 'Kowalski',
+          nickname: 'jank',
+          current_balance: 50,
+          total_earned: 120,
+          rank_name: 'Adept',
+          completed_activities: 3,
+          earned_badges: 2,
+          purchases_count: 1,
+          lives: 3,
+        },
+      ]);
+
+      const stats = await service.getGroupStatistics(mockReq, PUBLIC_GROUP_ID, {
+        includeNames: true,
+      });
+
+      expect(stats.canViewStudentNames).toBe(true);
+      expect(stats.studentNamesIncluded).toBe(true);
+      expect(stats.students).toHaveLength(1);
+      expect(stats.students?.[0]).toEqual({
+        accountId: 300,
+        name: 'Jan',
+        surname: 'Kowalski',
+        nickname: 'jank',
+        currentBalance: 50,
+        totalEarned: 120,
+        rankName: 'Adept',
+        completedActivities: 3,
+        earnedBadges: 2,
+        purchasesCount: 1,
+        lives: 3,
+      });
+    });
   });
 });

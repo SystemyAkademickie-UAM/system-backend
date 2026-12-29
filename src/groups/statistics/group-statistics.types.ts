@@ -38,10 +38,27 @@ export interface GroupStatisticsRankDistributionItem {
   sharePercent: number;
 }
 
+export interface GroupStatisticsStudentItem {
+  accountId: number;
+  name: string | null;
+  surname: string | null;
+  nickname: string | null;
+  currentBalance: number;
+  totalEarned: number;
+  rankName: string | null;
+  completedActivities: number;
+  earnedBadges: number;
+  purchasesCount: number;
+  lives: number | null;
+}
+
 export interface GroupStatisticsResponseBody {
   groupId: number;
   generatedAt: string;
   cacheTtlSeconds: number;
+  canViewStudentNames?: boolean;
+  studentNamesIncluded?: boolean;
+  students?: GroupStatisticsStudentItem[];
   currencyMeta: {
     name: string | null;
     emoji: string | null;

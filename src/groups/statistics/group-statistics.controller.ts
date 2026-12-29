@@ -40,6 +40,7 @@ export class GroupStatisticsController {
   })
   @ApiOperation({ summary: 'Get anonymized aggregate statistics for members of a course group' })
   @ApiQuery({ name: 'refresh', required: false, type: String })
+  @ApiQuery({ name: 'includeNames', required: false, type: String })
   @ApiResponse({ status: 200, description: 'Aggregated group statistics' })
   @ApiResponse({ status: 401, description: 'Not authenticated' })
   @ApiResponse({ status: 403, description: 'Only group members can view group statistics' })
@@ -48,8 +49,13 @@ export class GroupStatisticsController {
     @Param('groupId', ParseIntPipe) publicGroupId: number,
     @Req() req: Request,
     @Query('refresh') refresh?: string,
+    @Query('includeNames') includeNames?: string,
   ): Promise<GroupStatisticsResponseBody> {
     const forceRefresh = refresh === '1' || refresh === 'true';
-    return this.groupStatisticsService.getGroupStatistics(req, publicGroupId, { forceRefresh });
+    const wantsNames = includeNames === '1' || includeNames === 'true';
+    return this.groupStatisticsService.getGroupStatistics(req, publicGroupId, {
+      forceRefresh,
+      includeNames: wantsNames,
+    });
   }
 }

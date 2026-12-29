@@ -18,6 +18,7 @@ describe('GroupStatisticsController', () => {
 
     expect(getGroupStatistics).toHaveBeenCalledWith(mockRequest, publicGroupId, {
       forceRefresh: false,
+      includeNames: false,
     });
   });
 
@@ -30,11 +31,13 @@ describe('GroupStatisticsController', () => {
     await controller.getGroupStatistics(publicGroupId, mockRequest, '1');
     expect(getGroupStatistics).toHaveBeenLastCalledWith(mockRequest, publicGroupId, {
       forceRefresh: true,
+      includeNames: false,
     });
 
-    await controller.getGroupStatistics(publicGroupId, mockRequest, 'true');
+    await controller.getGroupStatistics(publicGroupId, mockRequest, 'true', 'true');
     expect(getGroupStatistics).toHaveBeenLastCalledWith(mockRequest, publicGroupId, {
       forceRefresh: true,
+      includeNames: true,
     });
   });
 });
