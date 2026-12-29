@@ -28,6 +28,7 @@ import { BadgeTierEntity } from '../database/entities/badge-tier.entity';
 import { EnrollmentCodeEntity } from '../database/entities/enrollment-code.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { GroupEntity } from '../database/entities/group.entity';
+import { HiddenGroupEntity } from '../database/entities/hidden-group.entity';
 import { ItemCategoryEntity } from '../database/entities/item-category.entity';
 import { ItemEntity } from '../database/entities/item.entity';
 import { RankEntity } from '../database/entities/rank.entity';
@@ -74,6 +75,7 @@ export type UserGroupListItem = {
   livesShopEnabled: boolean;
   shopOpensAt: string | null;
   rankShowMemberAvatars: boolean;
+  isHidden: boolean;
 };
 
 export type LivesConfigResponseBody = {
@@ -155,7 +157,10 @@ export class GroupsService {
     private readonly groupAccessPolicy: GroupAccessPolicy,
     @Optional() private readonly organizationLogService?: OrganizationLogService,
     @Optional() private readonly badgeTiersService?: BadgeTiersService,
-    @Optional() private readonly groupStatisticsCache?: GroupStatisticsCacheService) { }
+    @Optional() private readonly groupStatisticsCache?: GroupStatisticsCacheService,
+    @Optional()
+    @InjectRepository(HiddenGroupEntity)
+    private readonly hiddenGroupRepository?: Repository<HiddenGroupEntity>) { }
 
   async assertLecturerOwnsGroupAndGetAccountId(subject: SessionSubject, internalGroupId: number): Promise<number> {
     return this.groupAccessPolicy.assertCanManageGroup(subject, internalGroupId);
@@ -853,10 +858,12 @@ export class GroupsService {
       organizationId,
       lecturerAccountId,
       studentAccountId);
+    const hiddenGroupKeys = await this.loadHiddenGroupKeys([lecturerAccountId, studentAccountId]);
     const myGroups: UserGroupListItem[] = [];
     const otherGroups: UserGroupListItem[] = [];
     for (const row of allGroups) {
-      const item = this.mapRawGroupRow(row);
+      const isHidden = this.isGroupHiddenForRow(row, lecturerAccountId, studentAccountId, hiddenGroupKeys);
+      const item = this.mapRawGroupRow(row, isHidden);
       if (isSuperOrAdmin || row.is_owner || row.is_enrolled) {
         myGroups.push(item);
       } else {
@@ -907,9 +914,11 @@ export class GroupsService {
     }
     const isOwner = Boolean(row.is_owner) || isSuperOrAdmin;
     const isEnrolled = Boolean(row.is_enrolled);
+    const hiddenGroupKeys = await this.loadHiddenGroupKeys([lecturerAccountId, studentAccountId]);
+    const isHidden = this.isGroupHiddenForRow(row, lecturerAccountId, studentAccountId, hiddenGroupKeys);
     return {
       statusCode: GROUP_API_JSON_STATUS_OK,
-      group: this.mapRawGroupRow(row),
+      group: this.mapRawGroupRow(row, isHidden),
       hasAccess: isOwner || isEnrolled || isSuperOrAdmin,
       isOwner,
       isEnrolled,
@@ -976,11 +985,12 @@ export class GroupsService {
         await manager.query('DELETE FROM gamification.shop_listings WHERE item_id = ANY($1)', [itemIds]);
         await manager.delete(ItemEntity, { groupId: internalGroupId });
       }
-      // 8. Categories, badges, ranks
+      // 8. Categories, badges, ranks, hidden markers
       await manager.delete(ItemCategoryEntity, { groupId: internalGroupId });
       await manager.delete(BadgeEntity, { groupId: internalGroupId });
       await manager.delete(BadgeTierEntity, { groupId: internalGroupId });
       await manager.delete(RankEntity, { groupId: internalGroupId });
+      await manager.delete(HiddenGroupEntity, { groupId: internalGroupId });
       // 9. Group itself
       await manager.delete(GroupEntity, { id: internalGroupId });
     });
@@ -1258,7 +1268,7 @@ export class GroupsService {
     lives_label: string | null;
     lives_icon: string | null;
     lives_shop_enabled: boolean;
-  }): UserGroupListItem {
+  }, isHidden = false): UserGroupListItem {
     const toBool = (v: unknown) => v === true || v === ('t' as unknown) || v === (1 as unknown);
     const lecturers = buildLecturerDisplayLabel(
       row.teacher_nickname,
@@ -1287,7 +1297,34 @@ export class GroupsService {
       livesShopEnabled: toBool(row.lives_shop_enabled),
       shopOpensAt: row.shop_opens_at ? new Date(row.shop_opens_at).toISOString() : null,
       rankShowMemberAvatars: toBool(row.rank_show_member_avatars),
+      isHidden,
     };
+  }
+
+  private async loadHiddenGroupKeys(accountIds: Array<number | null>): Promise<Set<string>> {
+    const validIds = accountIds.filter((id): id is number => id !== null);
+    if (validIds.length === 0 || !this.hiddenGroupRepository) {
+      return new Set<string>();
+    }
+    const rows = await this.hiddenGroupRepository.find({
+      where: { accountId: In(validIds) },
+      select: ['accountId', 'groupId'],
+    });
+    return new Set(rows.map((row) => `${row.accountId}:${row.groupId}`));
+  }
+
+  private isGroupHiddenForRow(
+    row: { id: number; is_owner: boolean; is_enrolled: boolean },
+    lecturerAccountId: number | null,
+    studentAccountId: number | null,
+    hiddenGroupKeys: ReadonlySet<string>): boolean {
+    if (row.is_owner && lecturerAccountId !== null && hiddenGroupKeys.has(`${lecturerAccountId}:${row.id}`)) {
+      return true;
+    }
+    if (row.is_enrolled && studentAccountId !== null && hiddenGroupKeys.has(`${studentAccountId}:${row.id}`)) {
+      return true;
+    }
+    return false;
   }
 
   private async fetchAllGroupsWithMembershipFlags(

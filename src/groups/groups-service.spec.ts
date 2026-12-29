@@ -9,6 +9,7 @@ import { GROUP_API_JSON_STATUS_OK, GROUP_RESPONSE_GROUP_ID_OFFSET } from '../con
 import { LECTURER_ROLE_NAME, STUDENT_ROLE_NAME } from '../constants/role-name-constants';
 import { AccountEntity } from '../database/entities/account.entity';
 import { GroupEntity } from '../database/entities/group.entity';
+import { HiddenGroupEntity } from '../database/entities/hidden-group.entity';
 import { EnrollmentEntity } from '../database/entities/enrollment.entity';
 import { StudentStatsEntity } from '../database/entities/student-stats.entity';
 import { UserRolesService } from '../user-roles/user-roles-service';
@@ -55,6 +56,7 @@ describe('GroupsService', () => {
   let groupRepository: MockGroupRepository;
   let enrollmentRepository: Record<string, jest.Mock>;
   let studentStatsRepository: Record<string, jest.Mock>;
+  let hiddenGroupRepository: { find: jest.Mock };
   let groupAccessPolicy: ReturnType<typeof mockGroupAccessPolicy>;
 
   beforeEach(async () => {
@@ -101,6 +103,7 @@ describe('GroupsService', () => {
     enrollmentRepository = { find: jest.fn().mockResolvedValue([]) };
     const accountRepository = { find: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue(null) };
     studentStatsRepository = { find: jest.fn().mockResolvedValue([]), save: jest.fn().mockResolvedValue([]) };
+    hiddenGroupRepository = { find: jest.fn().mockResolvedValue([]) };
     groupAccessPolicy = mockGroupAccessPolicy({
       lecturerAccountId: jest.fn(async (subject: SessionSubject) =>
         userRolesService.findAccountIdForRole(subject.userId, LECTURER_ROLE_NAME)),
@@ -119,6 +122,7 @@ describe('GroupsService', () => {
         { provide: getRepositoryToken(AccountEntity), useValue: accountRepository },
         { provide: getRepositoryToken(EnrollmentEntity), useValue: enrollmentRepository },
         { provide: getRepositoryToken(StudentStatsEntity), useValue: studentStatsRepository },
+        { provide: getRepositoryToken(HiddenGroupEntity), useValue: hiddenGroupRepository },
         { provide: GroupAccessPolicy, useValue: groupAccessPolicy },
       ],
     }).compile();
@@ -223,6 +227,7 @@ describe('GroupsService', () => {
             livesShopEnabled: false,
             shopOpensAt: null,
             rankShowMemberAvatars: false,
+            isHidden: false,
           },
         ],
       });
@@ -655,6 +660,101 @@ describe('GroupsService', () => {
       await expect(
         service.updateGroupMembersManage(mockRequest, 100001, { addStudentAccountIds: [55] }),
       ).rejects.toThrow('addStudentAccountIds must be students in this organization');
+    });
+  });
+
+  describe('hidden groups flag in getGroupsCatalog', () => {
+    it('marks hidden myGroups for the matching account and keeps otherGroups unhidden', async () => {
+      sessionService.resolveSubjectFromRequest.mockResolvedValue(mockSubject(1, 1));
+      userRolesService.findAccountIdForRole.mockImplementation(async (_uid, role) =>
+        role === STUDENT_ROLE_NAME ? 20 : null);
+      mockQueryBuilder.getRawMany.mockResolvedValue([
+        {
+          id: 1,
+          name: 'Hidden Group',
+          subject_name: 'Subj',
+          image_ref: null,
+          description: null,
+          currency: null,
+          currency_emoji: null,
+          teacher_nickname: 'Prof',
+          teacher_name: 'Jan',
+          teacher_surname: 'Kowalski',
+          teacher_show_nickname: true,
+          teacher_avatar_url: null,
+          shop_open: true,
+          shop_opens_at: null,
+          rank_show_member_avatars: true,
+          lives_enabled: true,
+          lives: 3,
+          starting_lives: 3,
+          lives_label: null,
+          lives_icon: null,
+          lives_shop_enabled: true,
+          is_owner: false,
+          is_enrolled: true,
+        },
+        {
+          id: 2,
+          name: 'Visible Group',
+          subject_name: 'Subj 2',
+          image_ref: null,
+          description: null,
+          currency: null,
+          currency_emoji: null,
+          teacher_nickname: 'Prof',
+          teacher_name: 'Jan',
+          teacher_surname: 'Kowalski',
+          teacher_show_nickname: true,
+          teacher_avatar_url: null,
+          shop_open: true,
+          shop_opens_at: null,
+          rank_show_member_avatars: true,
+          lives_enabled: true,
+          lives: 3,
+          starting_lives: 3,
+          lives_label: null,
+          lives_icon: null,
+          lives_shop_enabled: true,
+          is_owner: false,
+          is_enrolled: true,
+        },
+        {
+          id: 3,
+          name: 'Other Group',
+          subject_name: 'Subj 3',
+          image_ref: null,
+          description: null,
+          currency: null,
+          currency_emoji: null,
+          teacher_nickname: 'Prof',
+          teacher_name: 'Jan',
+          teacher_surname: 'Kowalski',
+          teacher_show_nickname: true,
+          teacher_avatar_url: null,
+          shop_open: true,
+          shop_opens_at: null,
+          rank_show_member_avatars: true,
+          lives_enabled: true,
+          lives: 3,
+          starting_lives: 3,
+          lives_label: null,
+          lives_icon: null,
+          lives_shop_enabled: true,
+          is_owner: false,
+          is_enrolled: false,
+        },
+      ]);
+      hiddenGroupRepository.find.mockResolvedValue([
+        { accountId: 20, groupId: 1 },
+        { accountId: 20, groupId: 3 },
+      ]);
+      const actual = await service.getGroupsCatalog(mockRequest);
+      expect(actual.myGroups).toHaveLength(2);
+      expect(actual.myGroups[0]).toMatchObject({ id: GROUP_RESPONSE_GROUP_ID_OFFSET + 1, isHidden: true });
+      expect(actual.myGroups[1]).toMatchObject({ id: GROUP_RESPONSE_GROUP_ID_OFFSET + 2, isHidden: false });
+      expect(actual.otherGroups).toHaveLength(1);
+      expect(actual.otherGroups[0]).toMatchObject({ id: GROUP_RESPONSE_GROUP_ID_OFFSET + 3, isHidden: false });
     });
   });
 });

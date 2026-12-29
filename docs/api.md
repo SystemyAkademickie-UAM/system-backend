@@ -458,6 +458,7 @@ Retrieves groups the authenticated user belongs to: student enrollments and lect
 | `lecturers` | string | Lecturer full name; empty string when unknown. |
 | `description` | string \| null | Group description. |
 | `shopOpen` | boolean | Indicates whether the group's shop is currently open. |
+| `isHidden` | boolean | Whether the authenticated lecturer or enrolled student has hidden this group on their personal group list (`education.hidden_groups`). Always `false` for `otherGroups` and non-member views. |
 
 **Example**
 
@@ -478,11 +479,36 @@ Cookie: maq_auth=<token>
       "subjectName": "Grupa A",
       "bannerId": "banner-uuid",
       "lecturers": "Jan Kowalski",
-      "description": "Opis grupy"
+      "description": "Opis grupy",
+      "isHidden": false
     }
   ]
 }
 ```
+
+### Hide or unhide a group (student & lecturer)
+
+**Endpoint:** `PUT /api/groups/:groupId/hidden`
+
+**Authorization:** Authenticated lecturer owning the group or student enrolled in the group (`maq_session` / `maq_auth` cookie, `Authorization: Bearer`, or body `auth`). Uses `GroupAccessPolicy` (`activeRole` and `organizationId`). Personal preference stored in `education.hidden_groups` — does not affect group membership or other users.
+
+**Request body (JSON):**
+
+| Field | Type | Rules | Description |
+| ----- | ---- | ----- | ----------- |
+| `hidden` | boolean | required | `true` to hide the group on the caller's list, `false` to unhide it (idempotent). |
+| `auth` | string (optional) | — | Optional legacy soft auth token. |
+
+**Response:** `200 OK`
+
+```json
+{
+  "groupId": 100001,
+  "isHidden": true
+}
+```
+
+**Errors:** `400 Bad Request` (invalid `groupId` or non-boolean `hidden`), `401 Unauthorized` (missing/invalid session), `403 Forbidden` (caller is neither the owning lecturer nor an enrolled student of `:groupId`), `404 Not Found` (group does not exist).
 
 ---
 

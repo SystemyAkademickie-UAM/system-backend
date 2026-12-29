@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req, Get, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Put, Req, Get, Query } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
@@ -33,6 +33,7 @@ import { CreateEnrollmentCodeDto } from './dto/create-enrollment-code.dto';
 import { CreateGroupBodyDto } from './dto/create-group-body.dto';
 import { GenerateCodeBodyDto } from './dto/generate-code-body.dto';
 import { JoinGroupQueryDto } from './dto/join-group-query.dto';
+import { SetGroupHiddenDto } from './dto/set-group-hidden.dto';
 import { UpdateEnrollmentCodeDto } from './dto/update-enrollment-code.dto';
 import { UpdateGroupMembersDto } from './dto/manage-group-members.dto';
 import { UpdateGroupBodyDto } from './dto/update-group-body.dto';
@@ -41,6 +42,7 @@ import { UpdateShopStatusDto } from './dto/update-shop-status.dto';
 import { EnrollmentCodesService } from './enrollment-codes-service';
 import { EnrollGroupResponseBody, GroupsEnrollmentService } from './groups-enrollment-service';
 import { CreateGroupResponseBody, GenerateCodeResponseBody, GetGroupsCatalogResponseBody, GetUserGroupsResponseBody, GroupPreviewResponseBody, GroupsService, LivesConfigResponseBody, UpdateGroupResponseBody } from './groups-service';
+import { HiddenGroupsService, type SetGroupHiddenResponseBody } from './hidden-groups.service';
 
 /**
  * Course group creation API for lecturers.
@@ -57,7 +59,8 @@ export class GroupsController {
     private readonly shopItemsService: ShopItemsService,
     private readonly shopStudentService: ShopStudentService,
     private readonly ranksService: RanksService,
-    private readonly enrollmentCodesService: EnrollmentCodesService) {}
+    private readonly enrollmentCodesService: EnrollmentCodesService,
+    private readonly hiddenGroupsService: HiddenGroupsService) {}
 
   /**
    * Returns groups for the authenticated user (student enrollments and lecturer-owned groups).
@@ -104,6 +107,21 @@ export class GroupsController {
     @Req() req: Request,
   ): Promise<GroupPreviewResponseBody> {
     return this.groupsService.getGroupPreview(req, publicGroupId);
+  }
+
+  /**
+   * Hides or unhides a group on the caller's personal group list.
+   * PUT /groups/:groupId/hidden
+   */
+  @Put(':groupId/hidden')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Hide or unhide a group for the authenticated lecturer or enrolled student' })
+  @ApiResponse({ status: HttpStatus.OK, description: 'Updated hidden state for the group' })
+  setGroupHidden(
+    @Param('groupId', ParseIntPipe) publicGroupId: number,
+    @Req() req: Request,
+    @Body() dto: SetGroupHiddenDto): Promise<SetGroupHiddenResponseBody> {
+    return this.hiddenGroupsService.setGroupHidden(req, publicGroupId, dto);
   }
 
   /**
