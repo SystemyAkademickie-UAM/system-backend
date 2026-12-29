@@ -212,7 +212,7 @@ function sanitizeRanks(rawRanks: unknown[], prefix: string): GroupTemplateRank[]
         readStringWithDefault(val, `${ctx}.uniqueStoreItems[${itemIdx}]`),
       );
     }
-    return {
+    const rank: GroupTemplateRank = {
       id: readRequiredInt(entry.id, `${ctx}.id`),
       groupId: readNullableInt(entry.groupId, `${ctx}.groupId`),
       name: readRequiredString(entry.name, `${ctx}.name`),
@@ -223,6 +223,13 @@ function sanitizeRanks(rawRanks: unknown[], prefix: string): GroupTemplateRank[]
       globalDiscountType: readNullableString(entry.globalDiscountType, `${ctx}.globalDiscountType`),
       globalDiscountValue: readNullableInt(entry.globalDiscountValue, `${ctx}.globalDiscountValue`),
     };
+    if (entry.educationalDescription !== undefined) {
+      rank.educationalDescription = readNullableString(
+        entry.educationalDescription,
+        `${ctx}.educationalDescription`,
+      );
+    }
+    return rank;
   });
 }
 

@@ -106,6 +106,7 @@ export class GroupTemplatesImportService {
           requiredPoints: oldRank.requiredPoints,
           icon: oldRank.icon,
           storyDescription: oldRank.storyDescription,
+          educationalDescription: oldRank.educationalDescription ?? null,
           uniqueStoreItems: oldRank.uniqueStoreItems, // raw strings, no ID mapping needed usually
           globalDiscountType: rankDiscount.globalDiscountType,
           globalDiscountValue: rankDiscount.globalDiscountValue,

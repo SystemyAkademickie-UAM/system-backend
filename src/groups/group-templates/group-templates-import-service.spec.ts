@@ -282,4 +282,31 @@ describe('GroupTemplatesImportService', () => {
     expect(tierSaveCalls).toHaveLength(4);
     expect(badgeSaveCalls[0][1]).toMatchObject({ name: 'Epic Legacy', rarity: 'epic', tierId: 804 });
   });
+
+  it('should preserve rank educationalDescription and default missing values to null on import', async () => {
+    mockManager.findOne.mockResolvedValue({
+      id: 1,
+      isPublic: true,
+      creatorAccountId: 1,
+      data: {
+        group: { name: 'Base', subjectName: 'Subj' },
+        ranks: [
+          { id: 201, name: 'Legacy Rank', requiredPoints: 0, storyDescription: null },
+          {
+            id: 202,
+            name: 'Modern Rank',
+            requiredPoints: 100,
+            storyDescription: 'Story',
+            educationalDescription: 'Didactic goals',
+          },
+        ],
+      },
+    });
+    await service.createGroupFromTemplate(1, 1, 'Ranks Group');
+    const rankSaveCalls = (mockManager.save.mock.calls as Array<[Function, Record<string, unknown>]>).filter(
+      (call) => call[0].name === 'RankEntity');
+    expect(rankSaveCalls).toHaveLength(2);
+    expect(rankSaveCalls[0][1]).toMatchObject({ name: 'Legacy Rank', educationalDescription: null });
+    expect(rankSaveCalls[1][1]).toMatchObject({ name: 'Modern Rank', educationalDescription: 'Didactic goals' });
+  });
 });

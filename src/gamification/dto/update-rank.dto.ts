@@ -31,6 +31,10 @@ export class UpdateRankDto {
   storyDescription?: string;
 
   @IsOptional()
+  @IsString()
+  educationalDescription?: string;
+
+  @IsOptional()
   @IsArray()
   @IsString({ each: true })
   uniqueStoreItems?: string[];

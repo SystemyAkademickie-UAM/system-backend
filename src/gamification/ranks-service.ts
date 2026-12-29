@@ -69,6 +69,7 @@ export class RanksService {
     if (dto.icon !== undefined) rank.icon = dto.icon;
     if (dto.requiredPoints !== undefined) rank.requiredPoints = dto.requiredPoints;
     if (dto.storyDescription !== undefined) rank.storyDescription = dto.storyDescription;
+    if (dto.educationalDescription !== undefined) rank.educationalDescription = dto.educationalDescription;
     if (dto.uniqueStoreItems !== undefined) rank.uniqueStoreItems = dto.uniqueStoreItems;
     if (dto.globalDiscountType !== undefined) rank.globalDiscountType = dto.globalDiscountType;
     if (dto.globalDiscountValue !== undefined) rank.globalDiscountValue = dto.globalDiscountValue;
@@ -139,6 +140,7 @@ export class RanksService {
       icon: dto.icon,
       requiredPoints: dto.requiredPoints,
       storyDescription: dto.storyDescription ?? null,
+      educationalDescription: dto.educationalDescription ?? null,
       uniqueStoreItems: dto.uniqueStoreItems ?? null,
       globalDiscountType: dto.globalDiscountType ?? null,
       globalDiscountValue: dto.globalDiscountValue ?? 0,

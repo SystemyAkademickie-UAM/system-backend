@@ -30,6 +30,9 @@ export class RankEntity {
   @Column({ name: 'story_description', type: 'text', nullable: true })
   storyDescription: string | null;
 
+  @Column({ name: 'educational_description', type: 'text', nullable: true })
+  educationalDescription: string | null;
+
   @Column({ name: 'unique_store_items', type: 'text', array: true, nullable: true })
   uniqueStoreItems: string[] | null;
 
